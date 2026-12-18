@@ -347,8 +347,35 @@ function save() {
     };
   };
 }
-$('press').onclick = save;
-addEventListener('keydown', event => { if (event.altKey && event.key === 'F8') { event.preventDefault(); if (!event.repeat) save(); } });
+$('press').onclick = () => { unlock(); save(); };
+addEventListener('keydown', event => { if (event.altKey && event.key === 'F8') { event.preventDefault(); unlock(); if (!event.repeat) save(); } });
+
+/* The first screen stays put until the visitor clips the game, or picks somewhere to go. */
+const root = document.documentElement, button = $('press');
+let quiet;
+function nudge() {
+  if (quiet) return;
+  quiet = setTimeout(() => { quiet = 0; $('first').classList.remove('on'); button.classList.remove('nudge'); }, 1600);
+  $('first').textContent = 'Clip the game first. Then keep going.';
+  $('first').classList.add('on'); button.classList.add('nudge');
+}
+const down = event => { if (['ArrowDown', 'PageDown', 'End'].includes(event.key) && event.target.id !== 'seek' || event.key === ' ' && event.target === document.body) nudge(); };
+const wheel = event => { if (event.deltaY > 0) nudge(); };
+const leave = event => { if (event.target.closest('a[href^="#"]')) unlock(); };
+const wander = event => { if (!event.target.closest('header, .hero')) unlock(); }; // the Tab key
+const moved = () => { if (scrollY > 2) unlock(); }; // a reload part way down, or the browser's own search
+const fits = () => { if (button.getBoundingClientRect().bottom > innerHeight - 8) unlock(); };
+const watched = [['wheel', wheel], ['touchmove', nudge], ['keydown', down], ['click', leave], ['focusin', wander], ['scroll', moved], ['resize', fits]];
+function unlock() {
+  if (!root.classList.contains('locked')) return;
+  root.classList.remove('locked'); $('first').classList.remove('on');
+  for (const [name, act] of watched) removeEventListener(name, act, true);
+}
+if (!location.hash && scrollY < 3) {
+  root.classList.add('locked');
+  for (const [name, act] of watched) addEventListener(name, act, { capture: true, passive: true });
+  fits();
+}
 
 /* The video */
 const movie = $('movie');
