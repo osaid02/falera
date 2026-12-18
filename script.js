@@ -377,6 +377,14 @@ if (!location.hash && scrollY < 3) {
   fits();
 }
 
+/* Falera's "Download" button on Discord links to #get, the answer about getting it. */
+function answer() {
+  if (location.hash !== '#get') return;
+  $('get').open = true;
+  $('get').scrollIntoView({ block: 'center', behavior: 'instant' });
+}
+addEventListener('hashchange', answer); addEventListener('load', answer); answer();
+
 /* The video */
 const movie = $('movie');
 $('movie-play').onclick = () => { $('movie-play').hidden = true; movie.controls = true; movie.play().catch(() => {}); movie.focus(); note('You watched the video', 'media/film.jpg'); };
