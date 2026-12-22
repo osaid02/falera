@@ -107,10 +107,17 @@ kbd { display: grid; place-items: center; min-width: 38px; height: 34px; padding
 .big { justify-content: center; margin-top: 26px; letter-spacing: 0; text-shadow: none; }
 .big kbd { min-width: 84px; padding: 0 26px; height: 66px; border-radius: 15px; font: 800 25px var(--face); background: linear-gradient(#ff7a69, #ff544d); color: #230909; box-shadow: 0 7px 0 #8e2a25, 0 18px 40px #0009; }
 .big.down kbd { transform: translateY(6px); box-shadow: 0 1px 0 #8e2a25; }
-.toast, .saved { display: flex; align-items: center; gap: 14px; padding: 14px 24px 14px 16px; border-radius: 14px; background: #14151ef5; box-shadow: 0 14px 44px #0009; font-size: 14px; line-height: 1.4; color: var(--soft); }
+/* The message the app shows over a game, with the same shape and colors (recorder/Overlay.cs), a little larger */
+.toast, .saved { display: flex; align-items: center; gap: 8px; min-width: 218px; max-width: calc(100vw - 32px); padding: 6px 21px 6px 10px; border: 1px solid #363a4a; border-radius: 12px; background: radial-gradient(circle 113px at 38px 50%, #3ddc9748, #3ddc9700), linear-gradient(155deg, #1b1d2b, #0e1018); box-shadow: 0 10px 34px #0008; font: 14px/1.35 "Segoe UI", Inter, sans-serif; color: #bec4d8; }
 .toast i, .saved i { font-style: normal; }
-.toast b, .saved b { display: block; color: #fff; font-size: 16px; }
-.toast svg, .saved svg { width: 36px; height: 36px; padding: 8px; border: 2px solid var(--green); border-radius: 50%; color: var(--green); }
+.toast b, .saved b { display: block; color: #fff; font: 600 17px/1.25 Bahnschrift, var(--face); }
+.lit { flex: none; width: 56px; height: 56px; overflow: visible; fill: none; stroke: #3ddc97; stroke-linecap: round; stroke-linejoin: round; stroke-width: 2.1; }
+.lit .off { stroke: #30364e; }
+.lit path { stroke-width: 2.9; stroke-dasharray: 1; }
+.toast .lit .on, .saved.on .lit .on { animation: lit .1s calc(40ms + var(--i) * 15.6ms) backwards; }
+.toast .lit path, .saved.on .lit path { animation: check .26s .2s backwards; }
+@keyframes lit { from { opacity: 0; } }
+@keyframes check { from { stroke-dashoffset: 1; } }
 .saved { position: absolute; z-index: 1; right: 4%; top: 7%; opacity: 0; transform: translateX(40px); transition: .25s; }
 .saved.on { opacity: 1; transform: none; }
 .toast { position: fixed; z-index: 12; top: 24px; right: 24px; animation: in .25s; }

@@ -25,6 +25,13 @@ function sound(name, loud, side = 0, speed = 1, also) {
 const watchView = (element, amount, seen) => new IntersectionObserver(list => seen(list.at(-1).isIntersecting), { threshold: amount }).observe(element);
 const fx = { key: () => sound('key', .3), hush: () => sound('hush', .28), save: () => sound('saved', .16) };
 
+// The ring in the message about a saved replay, drawn like the app does it (recorder/Overlay.cs)
+for (const ring of document.querySelectorAll('.lit')) ring.innerHTML = [...Array(32)].map((_, i) => {
+  const turn = i * Math.PI / 16 - Math.PI / 2, loud = Math.abs(Math.sin(i * 1.7) * Math.cos(i * .6)), at = far => 'xy'.split('').map((_, k) => (far * (k ? Math.sin(turn) : Math.cos(turn))).toFixed(2));
+  const line = (far, name) => { const [a, b] = at(15.2), [c, d] = at(far); return `<line class="${name}" style="--i:${i}" x1="${a}" y1="${b}" x2="${c}" y2="${d}"/>`; };
+  return line(17.5, 'off') + line(20.2 + 4.1 * loud, 'on');
+}).join('') + '<path pathLength="1" d="M-5.9 .55-1.65 4.8 6.25-4.4"/>';
+
 const root = document.documentElement, game = $('game'), clip = $('clip'), rewind = $('rewind');
 // Big screens get sharp games: 2560 x 1440 at the top, because that picture is wider than the screen, and 1920 x 1080 below.
 // Phones and people who save data get the 1280 x 720 files. A big screen on a slow connection starts with those too, and changes
@@ -827,7 +834,7 @@ $('folder').onclick = () => { $('bring').classList.remove('in'); setTimeout(() =
 
 /* The light around the editor and the video comes from the picture itself */
 const glows = [[$('clip-glow').getContext('2d'), clip, () => near], [$('movie-glow').getContext('2d'), $('movie'), () => true]], filmStill = new Image();
-filmStill.onload = () => glows[1][0].drawImage(filmStill, 0, 0, 32, 18); filmStill.src = 'media/film.jpg';
+filmStill.onload = () => glows[1][0].drawImage(filmStill, 0, 0, 32, 18); filmStill.src = 'media/film.jpg?v=2';
 let glowAt = 0;
 function follower(time) {
   root.style.setProperty('--read', clamp(scrollY / Math.max(1, root.scrollHeight - innerHeight)).toFixed(4));
