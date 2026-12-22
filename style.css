@@ -293,6 +293,23 @@ details p { margin: 0 0 26px; max-width: 38em; color: var(--soft); }
 footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 14px 40px; padding: 30px 0; }
 footer .brand { font-size: 20px; }
 footer p { font-size: 14px; color: #93939f; }
+footer .rights { flex-basis: 100%; }
+footer .rights a { display: inline-block; padding: 6px 4px; color: #d6d6de; text-decoration: underline; text-underline-offset: 4px; }
+
+/* terms.html */
+.terms header { grid-template-columns: 1fr auto; }
+.terms main { padding: calc(84px + clamp(48px, 7vw, 96px)) 0 90px; }
+.terms h1 { margin: 0 0 18px; font-size: clamp(52px, 8vw, 104px); letter-spacing: -.055em; line-height: 1; }
+.terms main p { max-width: 46em; margin-top: 14px; color: var(--soft); }
+.terms main p a { color: var(--ink); text-decoration: underline; text-underline-offset: 4px; }
+.terms-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); gap: 16px; margin: 44px 0 34px; }
+.terms-grid section { padding: 30px 32px 34px; border: 1px solid var(--line); border-radius: 26px; background: var(--panel); }
+.terms-grid h2 { font-size: 26px; letter-spacing: -.03em; }
+.terms-grid ul { display: grid; gap: 13px; margin: 20px 0 0; padding: 0; list-style: none; }
+.terms-grid li { position: relative; padding-left: 34px; }
+.terms-grid li::before { position: absolute; left: 0; font: 800 19px/27px var(--face); }
+.terms .yes li::before { content: '✓'; color: var(--green); }
+.terms .no li::before { content: '✕'; color: var(--red); }
 
 @media (max-height: 660px) { .stack article { position: static; } }
 @media (max-width: 900px) {
