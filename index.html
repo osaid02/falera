@@ -7,7 +7,7 @@
 <title>Falera: game replays and clips for Windows</title>
 <meta name="description" content="Falera keeps the last moments of your game. Press one key after the play, trim it, and mute the noise. Try it on this page.">
 <link rel="icon" href="media/logo.png">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=3">
 <meta property="og:title" content="Play first. Clip later.">
 <meta property="og:description" content="Falera keeps the last moments of your game. Try it on the page.">
 <meta property="og:image" content="https://osaid02.github.io/falera/media/share.jpg">
@@ -16,8 +16,8 @@
 <meta property="og:site_name" content="Falera">
 <link rel="canonical" href="https://osaid02.github.io/falera/">
 <meta name="twitter:card" content="summary_large_image">
-<script src="sounds.js" defer></script>
-<script src="script.js" defer></script>
+<script src="sounds.js?v=3" defer></script>
+<script src="script.js?v=3" defer></script>
 </head>
 <body>
 <svg class="symbols" aria-hidden="true">
@@ -37,9 +37,11 @@
   <a class="pill" href="#contact"><svg><use href="#i-discord"/></svg>Contact me</a>
 </header>
 
+<i class="line" id="line" aria-hidden="true"></i>
 <main id="top">
 <section class="hero" aria-labelledby="headline">
-  <div class="scene"><video id="game" src="media/game.mp4" poster="media/game.jpg" autoplay muted loop playsinline aria-label="A ship chasing drones through a canyon"></video></div>
+  <div class="scene"><video id="game" src="media/hero-canyon.mp4" autoplay muted playsinline aria-label="A ship chasing drones"></video><canvas id="back" width="1280" height="720"></canvas><canvas id="wipe" width="1280" height="720"></canvas></div>
+  <canvas id="ship" width="1280" height="720" aria-hidden="true"></canvas>
   <div class="shell hero-grid">
     <div class="intro">
       <h1 id="headline">Play first.<br><span>Clip later.</span></h1>
@@ -51,23 +53,25 @@
       </div>
     </div>
     <div class="finder" id="finder" aria-hidden="true"><div class="rec"><i></i>Replay on</div><span class="clock" id="clock">00:00.00</span></div>
+    <div class="games" id="games" role="group" aria-label="Pick a game"></div>
     <div class="player">
       <button class="circle" id="toggle" aria-label="Pause the game"><svg><use href="#i-pause"/></svg></button>
-      <div class="film" id="film"><div class="strip"></div><div class="needle"></div><input id="seek" type="range" min="0" max="8.1" step=".01" value="0" aria-label="Move through the game"></div>
+      <div class="film" id="film"><div class="strip" id="strip"></div><div class="needle"></div><input id="seek" type="range" min="0" max="8.1" step=".01" value="0" aria-label="Move through the game"></div>
       <button class="circle" id="hero-sound" aria-label="Turn the game’s sound on"><svg><use href="#i-off"/></svg></button>
     </div>
   </div>
 </section>
 
 <section class="story" id="story" aria-label="Why Falera">
-  <div class="pin">
+  <div class="pin" id="pin">
+    <canvas id="reel" aria-hidden="true"></canvas>
     <div class="frame" id="frame">
       <div class="moment" id="moment">
-      <video id="rewind" src="media/rewind.mp4" poster="media/rewind.jpg" muted playsinline preload="auto" aria-hidden="true" tabindex="-1"></video>
+      <video id="rewind" poster="media/rewind.jpg" muted playsinline preload="auto" aria-hidden="true" tabindex="-1"></video>
       <div class="feat" id="feat" aria-hidden="true"></div>
       </div>
       <div class="back" aria-hidden="true"></div>
-      <div class="saved" id="story-saved" aria-hidden="true"><svg><use href="#i-check"/></svg><span><b>Replay saved</b>Canyon Run</span></div>
+      <div class="saved" id="story-saved" aria-hidden="true"><svg><use href="#i-check"/></svg><span><b>Replay saved</b><i class="which">Canyon Run</i></span></div>
     </div>
     <div class="lines" id="lines">
       <p>You pull off the play of your life.</p>
@@ -88,10 +92,12 @@
         <li><b>Save it</b><span>It’s ready to send.</span></li>
       </ol>
     </div>
+    <div class="stage">
+    <canvas class="glow" id="clip-glow" width="32" height="18" aria-hidden="true"></canvas>
     <div class="editor" id="demo" data-step="0">
       <div class="tip"><p id="tip" role="status">Watch how it works.</p><button id="mine">Let me try</button><a id="next" href="#video" hidden>Next part<svg><use href="#i-down"/></svg></a></div>
       <div class="preview" id="preview">
-        <video id="clip" src="media/game.mp4" poster="media/game.jpg" muted playsinline preload="auto" aria-label="Your clip"></video>
+        <video id="clip" poster="media/game.jpg" muted playsinline preload="auto" aria-label="Your clip"></video>
         <div class="says" id="says" aria-hidden="true" hidden><svg><use href="#i-on"/></svg><span></span></div>
         <button id="sound" class="sound"><svg><use href="#i-off"/></svg><span>Turn the sound on</span></button>
       </div>
@@ -107,6 +113,7 @@
       </div>
       <svg class="hand" id="hand" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2l14 11-6.2.8 3.6 6.6-2.9 1.5-3.5-6.7L5.5 19.5z"/></svg>
     </div>
+    </div>
   </div>
   <audio id="friend" src="media/friend.m4a" preload="auto"></audio>
   <audio id="me" src="media/me.m4a" preload="auto"></audio>
@@ -114,6 +121,7 @@
 
 <section class="cinema" id="video">
   <h2 class="shell">The whole thing in 30 seconds.</h2>
+  <canvas class="glow" id="movie-glow" width="32" height="18" aria-hidden="true"></canvas>
   <div class="screen" id="screen">
     <video id="movie" preload="none" playsinline poster="media/film.jpg" src="media/falera.mp4" aria-label="Falera in 30 seconds"></video>
     <button id="movie-play"><span><svg><use href="#i-play"/></svg></span>Play with sound</button>
@@ -123,29 +131,58 @@
 <section class="stack shell" aria-label="What Falera does">
   <article>
     <div><h2>Set it once. Forget it’s there.</h2><p>Choose how much to keep, from 15 seconds to 5 minutes. Falera holds it in memory and writes a file only when you press the key.</p><p>Want the whole match? Press Record. Replay keeps working while it runs.</p></div>
-    <div class="shot"><img src="media/replay.jpg" width="1104" height="705" loading="lazy" alt="Falera’s Replay page, set to keep the last minute, with game, microphone and Discord sound"></div>
+    <div class="live" id="live">
+      <div class="dial" id="dial"><canvas id="ticks" width="520" height="520" aria-hidden="true"></canvas><button id="dial-save"><b id="dial-time">1:00</b><span>Save replay</span></button></div>
+      <div class="set">
+        <small>Keep the last</small>
+        <div class="picks" id="keep" role="group" aria-label="Replay length"><button data-time="0:15" aria-pressed="false">15 s</button><button data-time="0:30" aria-pressed="false">30 s</button><button data-time="1:00" aria-pressed="true">1 min</button><button data-time="2:00" aria-pressed="false">2 min</button><button data-time="5:00" aria-pressed="false">5 min</button></div>
+        <button class="record" id="record" aria-pressed="false"><i></i><span id="record-text">Record the match</span><time id="record-time">0:00</time></button>
+      </div>
+      <div class="meters" id="meters" aria-hidden="true"></div>
+    </div>
   </article>
   <article>
     <div><h2>Small enough for Discord.</h2><p>Pick a limit and Falera keeps the clip under it. Pick none and it copies the original video, so the quality stays the same.</p></div>
     <div class="size" id="size">
-      <div class="weigh"><span class="was" aria-hidden="true"></span><span class="now"></span></div>
+      <div class="weigh"><span class="was" aria-hidden="true"></span><span class="now" id="shrunk"></span></div>
       <p><b id="size-now">Under 10 MB</b><span>The original is 64 MB</span></p>
       <div class="picks" role="group" aria-label="Size limit"><button data-size="10" aria-pressed="true">10 MB</button><button data-size="50" aria-pressed="false">50 MB</button><button data-size="64" aria-pressed="false">Original</button></div>
     </div>
   </article>
   <article>
-    <div><h2>Mum texted mid-match?</h2><p>Cover it. Put a blur or a black box over a name, a chat or anything else you don’t want in the clip.</p><p class="try" id="cover-tip" role="status">Drag the box over the message.</p></div>
+    <div><h2>Mom texted mid-match?</h2><p>Cover it. Put a blur or a black box over a name, a chat or anything else you don’t want in the clip.</p><p class="try" id="cover-tip" role="status">Drag the box over the message.</p>
+      <div class="picks" id="how" role="group" aria-label="How to cover it"><button data-how="soft" aria-pressed="true">Blur</button><button data-how="solid" aria-pressed="false">Black box</button></div></div>
     <div class="cover" id="cover">
       <img src="media/frost.jpg" width="1280" height="720" loading="lazy" alt="A race through an ice canyon">
-      <div class="text" id="text"><b>Mum</b>Dinner is ready. I’m not calling you again.</div>
+      <video data-live="media/game-frost.mp4" muted loop playsinline preload="none" aria-hidden="true" tabindex="-1"></video>
+      <div class="text" id="text"><b>Mom</b>Dinner is ready. I’m not calling you again.</div>
       <button class="blur" id="blur" aria-label="Blur box. Drag it, or move it with the arrow keys."><svg><use href="#i-move"/></svg><span>Move me</span></button>
       <svg class="hand" id="cover-hand" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2l14 11-6.2.8 3.6 6.6-2.9 1.5-3.5-6.7L5.5 19.5z"/></svg>
     </div>
   </article>
   <article>
-    <div><h2>Every clip, already sorted.</h2><p>Clips are named after the game and grouped by day. Search them, rename them, or copy one and paste it in a chat.</p></div>
-    <div class="shot"><img src="media/clips.jpg" width="1490" height="800" loading="lazy" alt="The Clips page, with clips from today and yesterday"></div>
+    <div><h2>Too far away? Zoom in.</h2><p>Go up to 4× closer and drag to look around. The small picture shows the part you keep.</p>
+      <div class="zoomer"><b id="zoom-text">1×</b><input type="range" id="zoom" min="1" max="4" step=".05" value="1" aria-label="Zoom"><button id="zoom-reset">Reset</button></div></div>
+    <div class="look" id="look"><video id="zoomed" data-live="media/game-moss.mp4" poster="media/still-moss.jpg" muted loop playsinline preload="none" aria-label="A race through a green canyon"></video><div class="map"><canvas id="map" width="192" height="108"></canvas><i id="map-box"></i></div></div>
   </article>
+  <article class="wide">
+    <div><h2>Every clip, already sorted.</h2><p>Clips are named after the game and grouped by day. Search them, rename them, or copy one and paste it in a chat.</p></div>
+    <div class="library" id="library"><div class="find"><b>Clips</b><span id="found">7 clips</span><input id="search" type="search" placeholder="Search" aria-label="Search the clips" autocomplete="off" spellcheck="false"></div><div id="days"></div></div>
+  </article>
+</section>
+
+<section class="soon shell" id="soon">
+  <h2>What I’m building next.</h2>
+  <div class="soon-grid">
+    <article id="bring">
+      <div><span class="yet">Not in the app yet</span><h3>Bring your old clips.</h3><p>Coming from ShadowPlay or another recorder? Choose the folder, and your old clips join your Falera library, ready to edit.</p></div>
+      <div class="move"><button id="folder" aria-label="Pour the old clips in again"><svg viewBox="0 0 120 96" aria-hidden="true"><path class="rear" d="M6 14q0-8 8-8h28l12 12h52q8 0 8 8v56q0 8-8 8H14q-8 0-8-8z"/><path class="lid" d="M6 38q0-8 8-8h92q8 0 8 8v44q0 8-8 8H14q-8 0-8-8z"/></svg><span>Old clips</span></button><div class="pour" id="pour" aria-hidden="true"></div></div>
+    </article>
+    <article id="lighter">
+      <div><span class="yet">Not in the app yet</span><h3>Smaller files, better picture.</h3><p>Falera already makes clips fit a size. I’m working on making them look better when it does.</p></div>
+      <div class="squeeze" aria-hidden="true"><i></i><img src="media/still-rose.jpg" alt="" loading="lazy"></div>
+    </article>
+  </div>
 </section>
 
 <section class="discord" id="discord">
@@ -157,7 +194,7 @@
       <div class="moods" id="moods" role="group" aria-label="What you are doing"></div>
       <p class="fine">You can hide the game’s name, or turn it all off.</p>
     </div>
-    <div class="profile" id="profile">
+    <div class="profile" id="profile" data-tilt>
       <div class="banner" id="banner"></div>
       <img class="face" src="media/osaid.png" width="88" height="88" alt="">
       <strong>Osaid</strong><span class="user">osaaid</span>
@@ -193,7 +230,7 @@
 <section class="contact" id="contact">
   <div class="shell contact-grid">
     <div><h2>Like it? Say hi.</h2><p>I’m Osaid, and I’m building Falera. Ask me anything, or tell me what it’s missing.</p></div>
-    <a class="profile link" href="https://discord.com/users/247029022519721984" target="_blank" rel="noopener">
+    <a class="profile link" data-tilt href="https://discord.com/users/247029022519721984" target="_blank" rel="noopener">
       <span class="banner"></span>
       <span class="me"><img class="face" src="media/osaid.png" width="88" height="88" alt=""><i class="dot"></i></span>
       <strong>Osaid.</strong><span class="user">osaaid</span>
@@ -204,6 +241,6 @@
 </main>
 
 <footer class="shell"><a class="brand" href="#top"><img src="media/logo.png" width="28" height="28" alt="">Falera</a><p>The games and sounds on this page are made up for it. Falera isn’t connected to Discord, Spotify, Google or NVIDIA.</p></footer>
-<div class="toast" id="toast" role="status" hidden><svg><use href="#i-check"/></svg><span><b>Replay saved</b>Canyon Run</span></div>
+<div class="toast" id="toast" role="status" hidden><svg><use href="#i-check"/></svg><span><b>Replay saved</b><i class="which">Canyon Run</i></span></div>
 </body>
 </html>

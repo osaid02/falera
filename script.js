@@ -7,8 +7,8 @@ const begun = performance.now();
 const stamp = ms => Math.floor(ms / 60000) + ':' + String(Math.floor(ms / 1000) % 60).padStart(2, '0');
 
 /* What the visitor did, for the part near the end. It never leaves the page. */
-const did = [];
-function note(name, picture) { if (!did.some(x => x.name === name)) did.push({ at: performance.now() - begun, name, picture }); }
+const did = []; let listed = false;
+function note(name, picture) { if (did.some(x => x.name === name)) return; did.push({ at: performance.now() - begun, name, picture }); if (listed) keepLog(); }
 note('You opened the page');
 
 /* Small sounds for pressing, muting and saving. Nothing is heard before a click or a key. */
@@ -25,8 +25,65 @@ function sound(name, loud, side = 0, speed = 1, also) {
 const watchView = (element, amount, seen) => new IntersectionObserver(list => seen(list.at(-1).isIntersecting), { threshold: amount }).observe(element);
 const fx = { key: () => sound('key', .3), hush: () => sound('hush', .28), save: () => sound('saved', .16) };
 
+const root = document.documentElement, game = $('game'), clip = $('clip'), rewind = $('rewind');
+/* Five games to pick from. They share one flight and one set of sounds, so the editor below fits all of them. */
+const games = [['canyon', 'Canyon Run'], ['frost', 'Frostline'], ['moss', 'Greenwake'], ['rose', 'Salt Flats'], ['night', 'Low Orbit']].map(([id, name]) => ({ id, name, still: `media/still-${id}.jpg` }));
+let playing = games[0], turning = !calm; // turning: the games take turns until the visitor does something
+const back = $('back').getContext('2d'), wipe = $('wipe').getContext('2d');
+for (const one of games) {
+  one.button = document.createElement('button'); one.button.title = one.name; one.button.setAttribute('aria-label', one.name); one.button.style.backgroundImage = `url(${one.still})`;
+  one.button.innerHTML = `<span>${one.name}</span>`;
+  one.button.onclick = () => { turning = false; pickGame(one); if (!root.classList.contains('locked')) follow(); note('You picked ' + one.name, one.still); };
+  $('games').append(one.button);
+}
+function named() {
+  for (const one of games) one.button.setAttribute('aria-pressed', one === playing);
+  for (const place of document.querySelectorAll('.which')) place.textContent = playing.name;
+  $('strip').style.backgroundImage = `url(media/strip-${playing.id}.jpg)`;
+  document.documentElement.dataset.game = playing.id;
+}
+function pickGame(one, from = game.currentTime) {
+  if (one === playing) return;
+  playing = one; named();
+  wipe.drawImage($('back'), 0, 0); $('wipe').getAnimations().forEach(x => x.cancel()); $('wipe').style.clipPath = 'none';
+  game.src = `media/hero-${one.id}.mp4`; game.currentTime = from; stage();
+  game.onseeked = game.onloadeddata = () => {
+    if (game.readyState < 2) return;
+    game.onseeked = game.onloadeddata = null; paint(true);
+    $('wipe').animate([{ clipPath: 'polygon(0 0, 130% 0, 100% 100%, -30% 100%)' }, { clipPath: 'polygon(0 0, 0 0, -30% 100%, -30% 100%)' }], { duration: calm ? 1 : 900, easing: 'cubic-bezier(.7, 0, .2, 1)' }).onfinish = () => { $('wipe').style.clipPath = 'inset(100%)'; };
+    $('wipe').style.clipPath = 'inset(100%)';
+  };
+}
+// The story and the editor get the same game. They wait for it until the visitor leaves the first screen.
+function follow() {
+  if (clip.dataset.game === playing.id) return;
+  clip.dataset.game = rewind.dataset.game = playing.id;
+  clip.poster = rewind.poster = playing.still; clip.src = `media/game-${playing.id}.mp4`; rewind.src = `media/rewind-${playing.id}.mp4`;
+  $('trim').style.backgroundImage = `url(media/strip-${playing.id}.jpg)`; $('shrunk').style.backgroundImage = `url(${playing.still})`;
+  reel.load(`media/reel-${playing.id}.jpg`);
+}
+// The game is drawn twice: once behind the headline, and the ship on its own in front of it. The film has the ship's shape in its lower half.
+const ship = (() => {
+  const canvas = $('ship'), gl = canvas.getContext('webgl', { premultipliedAlpha: true }); if (!gl) return () => {};
+  const program = gl.createProgram();
+  for (const [type, code] of [[gl.VERTEX_SHADER, 'attribute vec2 a;varying vec2 v;void main(){v=a*.5+.5;gl_Position=vec4(a,0,1);}'], [gl.FRAGMENT_SHADER, 'precision highp float;varying vec2 v;uniform sampler2D t;void main(){float y=(1.-v.y)*.5,m=0.;for(int i=0;i<9;i++)m+=texture2D(t,vec2(v.x,.5+y)+vec2(mod(float(i),3.)-1.,floor(float(i)/3.)-1.)*vec2(.0009,.0008)).r;m=smoothstep(.42,.95,m/9.);gl_FragColor=vec4(texture2D(t,vec2(v.x,y)).rgb*m,m);}']]) { const part = gl.createShader(type); gl.shaderSource(part, code); gl.compileShader(part); gl.attachShader(program, part); }
+  gl.linkProgram(program); gl.useProgram(program);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(gl.getAttribLocation(program, 'a'), 2, gl.FLOAT, false, 0, 0); smoothTexture(gl);
+  return () => { try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, game); gl.drawArrays(gl.TRIANGLES, 0, 3); } catch { canvas.hidden = true; } }; // a page opened from a folder may not read its own video
+})();
+function smoothTexture(gl) {
+  gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+  for (const [name, value] of [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]]) gl.texParameteri(gl.TEXTURE_2D, name, value);
+}
+let painted = -1;
+function paint(always) {
+  if (game.readyState < 2 || game.seeking && !always || !always && game.currentTime === painted) return;
+  painted = game.currentTime; back.drawImage(game, 0, 0, 1280, 720, 0, 0, 1280, 720); ship();
+}
+
 /* The game at the top */
-const game = $('game'), film = $('film'), seek = $('seek');
+const film = $('film'), seek = $('seek');
 let running = !calm, onStage = true, heroLoud = false;
 if (calm) { game.autoplay = false; game.pause(); }
 function stage() {
@@ -34,9 +91,16 @@ function stage() {
   icon($('toggle'), running ? 'pause' : 'play');
   $('toggle').setAttribute('aria-label', running ? 'Pause the game' : 'Play the game');
 }
-$('toggle').onclick = () => { running = !running; stage(); };
+$('toggle').onclick = () => { turning = false; running = !running; stage(); };
 watchView(document.querySelector('.hero'), .25, seen => { onStage = seen; stage(); });
-seek.oninput = () => { game.currentTime = seek.value; };
+seek.oninput = () => { turning = false; game.currentTime = seek.value; };
+game.onended = () => { if (turning && scrollY < 40) { pickGame(games[(games.indexOf(playing) + 1) % games.length], 0); if (!root.classList.contains('locked')) follow(); return; } game.currentTime = 0; stage(); };
+game.addEventListener('loadeddata', () => paint(true));
+// The picture and the ship move a little against each other, like things at different distances.
+if (!calm) document.querySelector('.hero').addEventListener('pointermove', event => {
+  if (event.pointerType === 'touch') return;
+  root.style.setProperty('--mx', (.5 - event.clientX / innerWidth).toFixed(3)); root.style.setProperty('--my', (.5 - event.clientY / innerHeight).toFixed(3));
+});
 $('hero-sound').onclick = () => {
   heroLoud = !heroLoud; game.muted = !heroLoud;
   icon($('hero-sound'), heroLoud ? 'on' : 'off');
@@ -44,10 +108,43 @@ $('hero-sound').onclick = () => {
 };
 
 /* The story: scrolling plays the moment, stops it, then winds it back */
-const story = $('story'), rewind = $('rewind'), frame = $('frame'), lines = [...$('lines').children], keys = document.querySelector('.big');
+const story = $('story'), frame = $('frame'), lines = [...$('lines').children], keys = document.querySelector('.big');
 const part = (x, a, b) => clamp((x - a) / (b - a));
-const span = 3.7, times = [[.02, .27], [.31, .5], [.54, .76], [.8, 1.1]];
+const span = 3.7, times = [[.02, .27], [.31, .5], [.575, .745], [.8, 1.1]];
 let now = 0, spot = 0, caught = false;
+const soft = x => x * x * (3 - 2 * x), mix = (a, b, t) => a + (b - a) * t;
+// While it winds back, the picture is one of sixteen on a big reel that turns the wrong way.
+const reel = (() => {
+  const canvas = $('reel'), gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true }), many = 16; let ready = false;
+  if (!gl) return { load() {}, draw() { return false; } };
+  const program = gl.createProgram(), places = {}, set = (name, ...v) => gl['uniform' + v.length + 'f'](places[name] ??= gl.getUniformLocation(program, name), ...v);
+  for (const [type, code] of [[gl.VERTEX_SHADER, `#version 300 es
+in vec3 a;uniform float turn,wide,tall,tilt,far,shape,up;out vec2 q;out float deep;flat out float i;
+void main(){float c=fract(a.x/${many}.-turn+.5)-.5,g=(c+(a.y-.5)*wide/6.28318)*6.28318;vec3 p=vec3(sin(g),(a.z-.5)*tall,cos(g));q=a.yz;i=a.x;deep=p.z;
+float s=sin(tilt),k=cos(tilt);vec3 v=vec3(p.x,p.y*k-p.z*s,p.y*s+p.z*k);float d=far-v.z;gl_Position=d<.04?vec4(9,9,9,1):vec4(v.x*3./shape,v.y*3.+up*d,0,d);}`], [gl.FRAGMENT_SHADER, `#version 300 es
+precision highp float;in vec2 q;in float deep;flat in float i;uniform sampler2D t;uniform float shape,part,show;out vec4 o;
+void main(){if((deep<0.)!=(part<.5))discard;vec2 z=vec2(shape,1.),e=abs((q-.5)*z)-z*.5+.05;float d=length(max(e,0.))+min(max(e.x,e.y),0.)-.05,w=fwidth(d),al=1.-smoothstep(-w,w*.4,d);
+vec2 u=q-.5;float s=shape/1.7778;u*=s<1.?vec2(s,1.):vec2(1.,1./s);u=clamp(u+.5,.004,.996);if(!gl_FrontFacing)u.x=1.-u.x;
+vec3 c=texture(t,vec2((mod(i,4.)+u.x)/4.,(floor(i/4.)+1.-u.y)/4.)).rgb;c*=mix(.2,.86,smoothstep(-1.,1.,deep));o=vec4(c,1)*al*show;}`]]) { const part = gl.createShader(type); gl.shaderSource(part, code); gl.compileShader(part); if (!gl.getShaderParameter(part, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(part)); gl.attachShader(program, part); }
+  gl.linkProgram(program); gl.useProgram(program);
+  const points = []; for (let i = 0; i < many; i++) for (let n = 0; n < 8; n++) { const l = n / 8, r = (n + 1) / 8; points.push(i, l, 0, i, r, 0, i, l, 1, i, l, 1, i, r, 0, i, r, 1); }
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(points), gl.STATIC_DRAW);
+  const a = gl.getAttribLocation(program, 'a'); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 3, gl.FLOAT, false, 0, 0);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); smoothTexture(gl);
+  return {
+    load(address) { const pictures = new Image(); pictures.onload = () => { try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, pictures); ready = true; } catch { ready = false; } }; pictures.src = address; },
+    // 'size' is how much of the screen the picture in front fills. The reel is placed so its front picture has exactly that size.
+    draw(turn, size, out) {
+      canvas.style.opacity = ready ? clamp(out * 2.4) : 0; if (!ready || out <= 0) return ready;
+      const sharp = Math.min(devicePixelRatio || 1, 1.5), w = Math.round(canvas.clientWidth * sharp), h = Math.round(canvas.clientHeight * sharp); if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+      const shape = w / h, wide = 6.28318 / many * .93, tilt = .3 * out, near = wide / 2 * 3 / (shape * size);
+      set('turn', turn); set('wide', wide); set('tall', wide / shape); set('tilt', tilt); set('far', near + Math.cos(tilt)); set('shape', shape); set('up', Math.sin(tilt) * 3 / near); set('show', 1);
+      gl.viewport(0, 0, w, h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+      for (const part of [0, 1]) { set('part', part); gl.drawArrays(gl.TRIANGLES, 0, many * 48); }
+      return true;
+    },
+  };
+})();
 function tell() {
   const top = story.getBoundingClientRect().top, room = story.offsetHeight - innerHeight;
   if (top > innerHeight || top < -story.offsetHeight) return;
@@ -61,9 +158,10 @@ function tell() {
   const grey = part(x, .29, .35) * (1 - part(x, .53, .6));
   $('moment').style.filter = grey ? `grayscale(${grey}) brightness(${1 - grey * .45})` : '';
   frame.querySelector('.back').style.opacity = part(x, .52, .56) * (1 - part(x, .74, .79));
-  const small = part(x, .84, 1);
-  frame.style.setProperty('--z', 1 - small * .14);
-  frame.style.setProperty('--r', small * 34 + 'px');
+  const small = part(x, .84, 1), out = soft(part(x, .5, .6)) * (1 - soft(part(x, .73, .81))), gate = innerWidth < 900 ? .56 : .42;
+  const size = reel.draw(now / 3.733, 1 - out * (1 - gate), out) ? 1 - out * (1 - gate) : 1;
+  frame.style.setProperty('--z', size * (1 - small * .14));
+  frame.style.setProperty('--r', small * 34 + (1 - size) * 60 + 'px'); frame.style.setProperty('--shade', 1 - out); frame.classList.toggle('gate', size < .9);
   lines.forEach((line, i) => {
     const [a, b] = times[i], on = i ? part(x, a, a + .035) : part(top, innerHeight * .5, innerHeight * .1);
     const off = part(x, b - .035, b);
@@ -73,12 +171,12 @@ function tell() {
   const press = x > .88;
   keys.classList.toggle('down', press && x < .92);
   $('story-saved').classList.toggle('on', x > .91);
-  if (press && !caught) { caught = true; note('You saw it get saved', 'media/rewind.jpg'); }
+  if (press && !caught) { caught = true; note('You saw it get saved', playing.still); }
   if (!press) caught = false;
 }
 
 /* The guide: trim, mute, save. The page shows it first, then it is the visitor's turn. */
-const demo = $('demo'), clip = $('clip'), from = $('from'), to = $('to'), full = 8.2;
+const demo = $('demo'), from = $('from'), to = $('to'), full = 8.2;
 // How loud each track really is, measured from the files, one letter for each twentieth of a second.
 const tracks = {
   Game: { tone: '#ffb438', level: '012445787887677767667665667676766667766566776666766866766676766667676679a977aa997ba9nmqrtqlhgeccc99ba9mkmqulpkgbbecaa6aa978ba8rruszxtllifcdc996778767676566654421100' },
@@ -223,6 +321,14 @@ function captions() {
   $('says').querySelector('use').setAttribute('href', now === 'Noise muted' ? '#i-off' : '#i-on');
   $('says').querySelector('span').textContent = now;
 }
+// Each row's little speaker beats with its own sound.
+function levels() {
+  if (!near) return;
+  for (const track of Object.values(tracks)) {
+    const spot = Math.min(track.level.length - 1, Math.floor(clip.currentTime / full * track.level.length)), v = clip.paused || silent(track, clip.currentTime) ? 0 : parseInt(track.level[spot], 36) / 35;
+    track.row.style.setProperty('--v', v.toFixed(2));
+  }
+}
 let near = false;
 // The clip may only run while it is on screen, in the open tab, with the video below stopped.
 const awake = () => near && !document.hidden && $('movie').paused;
@@ -241,7 +347,7 @@ clip.onended = () => { clip.currentTime = first(); play(); };
 watchView(clip, .3, seen => { near = seen; if (near && (!calm || shown)) play(); else clip.pause(); });
 document.addEventListener('visibilitychange', () => { stage(); if (document.hidden) { clip.pause(); movie.pause(); voices(); } else if (!calm || shown) play(); });
 
-$('save-clip').onclick = () => { if (step > 3) return; fx.save(); if (!showing) note('You saved a clip', 'media/game.jpg'); done(3); };
+$('save-clip').onclick = () => { if (step > 3) return; fx.save(); if (!showing) note('You saved a clip', playing.still); done(3); };
 function reset() {
   step = 1; before(false);
   from.value = 0; to.value = full;
@@ -312,12 +418,12 @@ watchView(demo, .6, seen => { if (seen && !shown && !flying) watch(); });
 let flying = false, hide;
 function save() {
   if (flying) return;
-  flying = true; movie.pause();
-  const root = document.documentElement, hero = scrollY < innerHeight * .6, shot = document.createElement('canvas');
+  flying = true; turning = false; follow(); movie.pause();
+  const hero = scrollY < innerHeight * .6, shot = document.createElement('canvas');
   shot.width = 1280; shot.height = 720;
   let picture;
-  try { shot.getContext('2d').drawImage(hero ? game : clip, 0, 0, 1280, 720); picture = shot.toDataURL('image/jpeg', .7); } catch { picture = 'media/game.jpg'; } // a page opened from a folder may not copy the picture
-  note('You pressed Alt + F8', picture);
+  try { shot.getContext('2d').drawImage(hero ? $('back') : clip, 0, 0, 1280, 720); picture = shot.toDataURL('image/jpeg', .7); } catch { picture = playing.still; } // a page opened from a folder may not copy the picture
+  note('You pressed Alt + F8', picture); keepClip(playing, '8 s', picture);
   setTimeout(fx.key); setTimeout(fx.save, 160);
   $('press').classList.add('down'); setTimeout(() => $('press').classList.remove('down'), 160);
   $('toast').hidden = false; clearTimeout(hide); hide = setTimeout(() => { $('toast').hidden = true; }, 2600);
@@ -351,7 +457,7 @@ $('press').onclick = () => { unlock(); save(); };
 addEventListener('keydown', event => { if (event.altKey && event.key === 'F8') { event.preventDefault(); unlock(); if (!event.repeat) save(); } });
 
 /* The first screen stays put until the visitor clips the game, or picks somewhere to go. */
-const root = document.documentElement, button = $('press');
+const button = $('press');
 let quiet;
 function nudge() {
   if (quiet) return;
@@ -368,14 +474,14 @@ const fits = () => { if (button.getBoundingClientRect().bottom > innerHeight - 8
 const watched = [['wheel', wheel], ['touchmove', nudge], ['keydown', down], ['click', leave], ['focusin', wander], ['scroll', moved], ['resize', fits]];
 function unlock() {
   if (!root.classList.contains('locked')) return;
-  root.classList.remove('locked'); $('first').classList.remove('on');
+  root.classList.remove('locked'); $('first').classList.remove('on'); follow();
   for (const [name, act] of watched) removeEventListener(name, act, true);
 }
 if (!location.hash && scrollY < 3) {
   root.classList.add('locked');
   for (const [name, act] of watched) addEventListener(name, act, { capture: true, passive: true });
   fits();
-}
+} else follow();
 
 /* Falera's "Download" button on Discord links to #get, the answer about getting it. */
 function answer() {
@@ -392,13 +498,18 @@ watchView(movie, .3, seen => { if (!seen) movie.pause(); });
 movie.onplay = () => clip.pause();
 movie.onpause = () => { if (!calm || shown) play(); };
 
-/* Size limit */
-for (const button of $('size').querySelectorAll('button')) button.onclick = () => {
+/* Size limit. It changes by itself until the visitor picks one. */
+let sized = false, sizeSeen = false;
+const sizes = [...$('size').querySelectorAll('button')];
+watchView($('size'), .6, seen => { sizeSeen = seen; });
+if (!calm) setInterval(() => { if (sizeSeen && !sized && !document.hidden) sizeTo(sizes[(sizes.findIndex(x => x.getAttribute('aria-pressed') === 'true') + 1) % sizes.length]); }, 2600);
+for (const button of sizes) button.onclick = () => { sized = true; sizeTo(button); };
+function sizeTo(button) {
   for (const other of $('size').querySelectorAll('button')) other.setAttribute('aria-pressed', other === button);
   const size = Number(button.dataset.size);
   $('size').style.setProperty('--s', size / 64);
   $('size-now').textContent = size === 64 ? '64 MB, untouched' : `Under ${size} MB`;
-};
+}
 
 /* Cover something up */
 const blur = $('blur'), cover = $('cover');
@@ -411,7 +522,7 @@ function coverAt(x, y) {
   const hidden = both > t.width * t.height * .85;
   $('cover-tip').textContent = hidden ? 'Nobody will ever know.' : held ? 'Drag the box over the message.' : 'You can move this box. Watch.';
   blur.classList.toggle('known', held || hidden);
-  if (hidden && held) note('You hid Mum’s message', 'media/frost.jpg');
+  if (hidden && held) note('You hid Mom’s message', 'media/frost.jpg');
 }
 const take = () => { held = true; $('cover-hand').classList.remove('on'); blur.classList.remove('yours'); blur.classList.add('known'); };
 blur.onpointerdown = event => {
@@ -420,6 +531,10 @@ blur.onpointerdown = event => {
   const b = blur.getBoundingClientRect(), dx = event.clientX - b.left, dy = event.clientY - b.top;
   blur.onpointermove = e => { const c = cover.getBoundingClientRect(); coverAt((e.clientX - dx - c.left) / c.width, (e.clientY - dy - c.top) / c.height); };
   blur.onpointerup = blur.onpointercancel = () => { blur.onpointermove = null; };
+};
+for (const button of $('how').children) button.onclick = () => {
+  for (const other of $('how').children) other.setAttribute('aria-pressed', other === button);
+  blur.classList.toggle('solid', button.dataset.how === 'solid');
 };
 blur.onkeydown = event => {
   const way = { ArrowLeft: [-.04, 0], ArrowRight: [.04, 0], ArrowUp: [0, -.06], ArrowDown: [0, .06] }[event.key];
@@ -460,17 +575,17 @@ watchView(cover, .7, async seen => {
 
 /* The Discord status, in the same words the app sends */
 const moods = [
-  { pick: 'Playing Low Orbit', name: 'Low Orbit with Falera', line: 'Clipping Low Orbit', art: 'orbit', world: 'orbit', since: 41 },
-  { pick: 'Recording Salt Flats', name: 'Salt Flats with Falera', line: 'Recording Salt Flats', art: 'rose', world: 'rose', since: 1284 },
-  { pick: 'Game name hidden', name: 'A game with Falera', line: 'Clipping a game', art: 'logo', world: 'moss', since: 367, plain: true },
-  { pick: 'No game open', name: 'Screen Recording with Falera', line: 'Clipping Screen Recording', art: 'screen', world: 'frost', since: 95 },
+  { pick: 'Playing Low Orbit', name: 'Low Orbit with Falera', line: 'Clipping Low Orbit', art: 'orbit', world: 'orbit', film: 'night', since: 41 },
+  { pick: 'Recording Salt Flats', name: 'Salt Flats with Falera', line: 'Recording Salt Flats', art: 'rose', world: 'rose', film: 'rose', since: 1284 },
+  { pick: 'Game name hidden', name: 'A game with Falera', line: 'Clipping a game', art: 'logo', world: 'moss', film: 'moss', since: 367, plain: true },
+  { pick: 'No game open', name: 'Screen Recording with Falera', line: 'Clipping Screen Recording', art: 'screen', world: 'frost', film: 'frost', since: 95 },
 ];
 const file = name => 'media/' + name + (name === 'logo' || name === 'screen' ? '.png' : '.jpg');
-let mood = moods[0], moodAt = performance.now(), chosen = false;
+let worldSeen = false, mood = moods[0], moodAt = performance.now(), chosen = false;
 for (const item of moods) {
   item.button = document.createElement('button'); item.button.textContent = item.pick;
   item.button.onclick = () => { chosen = true; setMood(item); note('You tried the Discord status', 'media/orbit.jpg'); };
-  item.back = new Image(); item.back.alt = ''; item.back.loading = 'lazy'; item.back.src = file(item.world);
+  item.back = document.createElement('video'); Object.assign(item.back, { muted: true, loop: true, playsInline: true, preload: 'none', poster: file(item.world) }); item.back.tabIndex = -1;
   $('moods').append(item.button); $('worlds').append(item.back);
 }
 function setMood(item) {
@@ -479,20 +594,28 @@ function setMood(item) {
   $('a-name').textContent = item.name; $('a-line').textContent = item.line;
   $('a-art').src = file(item.art); $('a-badge').hidden = !!item.plain;
   $('banner').style.backgroundImage = `url(${file(item.world)})`;
+  behind();
   $('activity').classList.remove('swap'); void $('activity').offsetWidth; $('activity').classList.add('swap');
   clock();
+}
+// Only the game that is showing runs, and only while it can be seen.
+function behind() {
+  for (const { back, film } of moods) {
+    if (!calm && worldSeen && !document.hidden && back === mood.back) { if (!back.getAttribute('src')) back.src = `media/game-${film}.mp4`; back.play().catch(() => {}); } else back.pause();
+  }
 }
 const clock = () => { $('a-time').textContent = stamp(item_time()); };
 const item_time = () => mood.since * 1000 + performance.now() - moodAt;
 setMood(mood);
 setInterval(clock, 500);
+watchView($('discord'), .15, on => { worldSeen = on; behind(); });
+document.addEventListener('visibilitychange', behind);
 let seen = false;
 watchView($('profile'), .6, on => { seen = on; });
 if (!calm) setInterval(() => { if (seen && !chosen && !document.hidden) setMood(moods[(moods.indexOf(mood) + 1) % moods.length]); }, 4200);
 
-/* What this page kept */
-watchView($('kept'), .15, seen => {
-  if (!seen) return;
+/* What this page kept. The list is always up to date, so it never grows and pushes the page around when someone reaches it. */
+function keepLog() {
   const list = [did[0], ...did.slice(1).slice(-4), { at: performance.now() - begun, name: 'You got here' }];
   $('log').replaceChildren(...list.map(({ at, name, picture }) => {
     const item = document.createElement('li'), time = document.createElement('time');
@@ -500,21 +623,182 @@ watchView($('kept'), .15, seen => {
     if (picture) item.style.backgroundImage = `linear-gradient(#0c0d1499, #0c0d1440), url("${picture}")`;
     item.append(time, name); return item;
   }));
+}
+watchView($('kept'), .15, seen => { if (seen) keepLog(); });
+listed = true; keepLog();
+
+/* Films inside the cards. Each one loads when it is almost on screen and runs only while it can be seen. */
+const live = [...document.querySelectorAll('video[data-live]')];
+for (const one of live) new IntersectionObserver(list => {
+  one.dataset.on = list.at(-1).isIntersecting ? 1 : '';
+  if (calm) return;
+  if (one.dataset.on && !document.hidden) { if (!one.getAttribute('src')) one.src = one.dataset.live; one.play().catch(() => {}); } else one.pause();
+}, { rootMargin: '15%' }).observe(one);
+document.addEventListener('visibilitychange', () => { for (const one of live) if (document.hidden) one.pause(); else if (one.dataset.on && !calm) one.play().catch(() => {}); });
+
+/* The Replay page of the app, running. The ring is the sound of the last minute, and new sound is written over the oldest. */
+const pen = $('ticks').getContext('2d'), many = 90, tones = { Game: '#ffb438', Microphone: '#3fd79b', Discord: '#8f9aff', Spotify: '#ec7be0' };
+const levelsNow = { Game: 0, Microphone: 0, Discord: 0, Spotify: 0 };
+const wave = (t, a, b) => Math.abs(Math.sin(t * a) * Math.sin(t * b + 1)) ;
+const listen = t => {
+  levelsNow.Game = .42 + .5 * wave(t, 2.3, 5.1); levelsNow.Microphone = wave(t, .31, .17) > .5 ? .35 + .6 * wave(t, 6.1, 3.3) : .03;
+  levelsNow.Discord = wave(t + 9, .23, .41) > .52 ? .4 + .55 * wave(t, 5.3, 2.9) : .03; levelsNow.Spotify = wave(t + 4, .19, .29) > .75 ? .5 + .4 * wave(t, 4.1, 2) : .02;
+  return Object.keys(levelsNow).reduce((a, b) => levelsNow[b] > levelsNow[a] ? b : a);
+};
+const ticks = Array.from({ length: many }, (_, i) => { const who = listen(i * .37); return { who, v: levelsNow[who] }; });
+let writing = 0, wrote = 0, liveSeen = false, flash = 0, recording = 0;
+$('meters').innerHTML = ['Game', 'Microphone', 'Discord'].map(name => `<div style="--tone:${tones[name]}"><b>${name}</b><span><i></i></span></div>`).join('');
+const bars = [...$('meters').querySelectorAll('i')];
+watchView($('live'), .1, seen => { liveSeen = seen; });
+function drawTicks() {
+  pen.clearRect(0, 0, 520, 520); pen.lineCap = 'round'; pen.lineWidth = 8;
+  ticks.forEach(({ who, v }, i) => {
+    const age = (writing - i + many) % many / many, a = i / many * Math.PI * 2 - Math.PI / 2, r = 186, long = 14 + v * 50 + (age < .02 ? 8 : 0);
+    pen.globalAlpha = age > .97 ? .12 : 1 - age * .5; pen.strokeStyle = flash > 0 ? '#55dfa8' : tones[who];
+    pen.beginPath(); pen.moveTo(260 + Math.cos(a) * r, 260 + Math.sin(a) * r); pen.lineTo(260 + Math.cos(a) * (r + long), 260 + Math.sin(a) * (r + long)); pen.stroke();
+  });
+  pen.globalAlpha = 1;
+}
+drawTicks();
+let quick = 95; // how long one line of the ring takes. Longer replays fill more slowly
+for (const button of $('keep').children) button.onclick = () => {
+  for (const other of $('keep').children) other.setAttribute('aria-pressed', other === button);
+  $('dial-time').textContent = button.dataset.time; quick = { '0:15': 45, '0:30': 65, '1:00': 95, '2:00': 150, '5:00': 230 }[button.dataset.time];
+  note('You chose the replay length');
+};
+let hideToast;
+function told(title, words) { const [b, i] = $('toast').querySelectorAll('b, i'); b.textContent = title; i.textContent = words; $('toast').hidden = false; clearTimeout(hide); clearTimeout(hideToast); hideToast = setTimeout(() => { $('toast').hidden = true; b.textContent = 'Replay saved'; i.textContent = playing.name; }, 2600); }
+$('dial-save').onclick = () => { fx.key(); setTimeout(fx.save, 160); flash = 1; const long = $('dial-time').textContent; told('Replay saved', `${playing.name}, the last ${long}`); note('You saved a replay', playing.still); keepClip(playing, long); };
+$('record').onclick = () => {
+  fx.key(); const on = !recording;
+  if (on) { recording = performance.now(); note('You pressed Record'); } else { const long = stamp(performance.now() - recording); recording = 0; told('Recording saved', `${playing.name}, ${long}`); keepClip(playing, long, playing.still, 'Recording'); }
+  $('record').setAttribute('aria-pressed', on); $('record-text').textContent = on ? 'Stop recording' : 'Record the match'; $('record-time').textContent = '0:00';
+};
+
+/* The Clips page, running. Clips made on this page land here too. */
+const shelf = [
+  { name: 'Triple takedown', game: 'canyon', long: '6 s', size: '21 MB', day: 'Today', at: '11:36 PM', tag: 'Edited' },
+  { name: 'Low Orbit', game: 'night', long: '1:00', size: '6.1 MB', day: 'Today', at: '8:15 PM' },
+  { name: 'Frostline', game: 'frost', long: '48 s', size: '6.4 MB', day: 'Today', at: '7:02 PM', tag: 'Recording' },
+  { name: 'Greenwake', game: 'moss', long: '30 s', size: '5.4 MB', day: 'Yesterday', at: '10:31 PM' },
+  { name: 'Salt Flats', game: 'rose', long: '1:00', size: '6.7 MB', day: 'Yesterday', at: '9:07 PM' },
+  { name: 'Canyon Run', game: 'canyon', long: '20 s', size: '64 MB', day: 'Yesterday', at: '8:44 PM' },
+];
+let used = false; // true once the visitor does something in the library
+function place(item, first) {
+  const box = item.box = document.createElement('div'); box.className = 'one' + (item.mine ? ' mine' : '');
+  box.innerHTML = `<div class="pic"><video muted loop playsinline preload="none"></video><em></em>${item.tag ? `<b>${item.tag}</b>` : ''}</div><input aria-label="Clip name. Change it if you like." spellcheck="false" maxlength="40"><small></small>`;
+  const [film, name] = [box.querySelector('video'), box.querySelector('input')];
+  film.poster = item.picture || `media/still-${item.game}.jpg`; box.querySelector('em').textContent = item.long; box.querySelector('small').textContent = item.mine ? 'Just now, from this page' : `${item.at} · ${item.size}`;
+  name.value = item.name; name.oninput = () => { used = true; item.name = name.value; note('You renamed a clip', film.poster); }; name.onkeydown = event => { if (event.key === 'Enter') name.blur(); };
+  const start = () => { if (calm) return; if (!film.getAttribute('src')) film.src = `media/game-${item.game}.mp4`; film.play().catch(() => {}); };
+  box.onpointerenter = start; box.onpointerleave = () => film.pause(); item.start = start; item.stop = () => film.pause();
+  let day = $('days').querySelector(`[data-day="${item.day}"]`);
+  if (!day) { day = document.createElement('section'); day.dataset.day = item.day; day.innerHTML = `<h3>${item.day}</h3><div class="grid"></div>`; $('days').append(day); }
+  day.lastChild[first ? 'prepend' : 'append'](box);
+}
+for (const item of shelf) place(item);
+function keepClip(one, long, picture, tag) {
+  const item = { name: one.name, game: one.id, long, day: 'Today', mine: true, picture: picture || one.still, tag }; shelf.unshift(item); place(item, true);
+  const mine = shelf.filter(x => x.mine); if (mine.length > 3) { const old = mine.at(-1); old.box.remove(); shelf.splice(shelf.indexOf(old), 1); }
+  sift();
+}
+// Clips that don't fit the search leave, and the others slide into their places.
+function sift(words = $('search').value) {
+  const was = new Map(shelf.map(x => [x, x.box.getBoundingClientRect()])); let left = 0;
+  for (const item of shelf) { const fits = item.name.toLowerCase().includes(words.trim().toLowerCase()); item.box.hidden = !fits; left += fits; }
+  for (const day of $('days').children) day.hidden = ![...day.lastChild.children].some(x => !x.hidden);
+  $('found').textContent = left + (left === 1 ? ' clip' : ' clips');
+  if (calm) return;
+  for (const item of shelf) {
+    if (item.box.hidden) continue; const a = was.get(item), b = item.box.getBoundingClientRect();
+    if (!a.width) item.box.animate([{ opacity: 0, transform: 'scale(.8)' }, { opacity: 1, transform: 'none' }], { duration: 320, easing: 'ease-out' });
+    else if (a.x !== b.x || a.y !== b.y) item.box.animate([{ transform: `translate(${a.x - b.x}px, ${a.y - b.y}px)` }, { transform: 'none' }], { duration: 420, easing: 'cubic-bezier(.2, .9, .3, 1)' });
+  }
+}
+sift('');
+$('search').oninput = () => { used = true; sift(); note('You searched the clips'); };
+$('library').addEventListener('pointerdown', () => { used = true; }, true);
+// It shows itself once: it searches, finds, and gives a clip a better name.
+let sorted = false;
+watchView($('library'), .5, async seen => {
+  if (!seen || sorted || calm) return; sorted = true;
+  const wait = ms => new Promise(go => setTimeout(go, ms)), search = $('search');
+  const type = async (field, words, after) => { for (let n = 1; n <= words.length; n++) { if (used) return; field.value = words.slice(0, n); after?.(); await wait(95); } };
+  await wait(900); await type(search, 'frost', sift); if (used) return;
+  const hit = shelf.find(x => !x.box.hidden); hit?.start(); await wait(1700); hit?.stop(); if (used) return;
+  search.value = ''; sift(); await wait(700); if (used) return;
+  const best = shelf.find(x => x.name === 'Triple takedown'), name = best?.box.querySelector('input'); if (!name) return;
+  best.box.classList.add('naming'); best.start(); await type(name, 'Best one yet'); if (!used) best.name = name.value; await wait(1500); best.box.classList.remove('naming'); best.stop();
 });
 
+/* Zoom */
+const look = $('look'), zoomed = $('zoomed'), map = $('map').getContext('2d'), spotAt = { x: .5, y: .62 };
+let closer = 1, closerNow = 1, zoomOwn = false, lookSeen = false, zoomFrom = 0;
+watchView(look, .35, seen => { lookSeen = seen; zoomFrom = performance.now(); });
+$('zoom').oninput = () => { zoomOwn = true; closer = +$('zoom').value; note('You zoomed in', 'media/still-moss.jpg'); };
+$('zoom-reset').onclick = () => { zoomOwn = true; closer = 1; $('zoom').value = 1; };
+look.onpointerdown = event => {
+  zoomOwn = true; look.setPointerCapture(event.pointerId); if (closer === 1) { closer = 2; $('zoom').value = 2; }
+  let { clientX: x, clientY: y } = event;
+  look.onpointermove = e => { const edge = .5 / closer; spotAt.x = clamp(spotAt.x - (e.clientX - x) / look.clientWidth / closer, edge, 1 - edge); spotAt.y = clamp(spotAt.y - (e.clientY - y) / look.clientHeight / closer, edge, 1 - edge); x = e.clientX; y = e.clientY; note('You looked around', 'media/still-moss.jpg'); };
+  look.onpointerup = look.onpointercancel = () => { look.onpointermove = null; };
+};
+function drawZoom(time) {
+  if (!zoomOwn && !calm) { const t = (time - zoomFrom) / 1000 % 7; closer = t < 1.2 || t > 5.8 ? 1 : 2.7; spotAt.x = .5 + Math.sin(time / 900) * .06; spotAt.y = .62; $('zoom').value = closerNow; }
+  closerNow += (closer - closerNow) * .09; if (Math.abs(closer - closerNow) < .004) closerNow = closer;
+  const half = .5 / closerNow, x = clamp(spotAt.x, half, 1 - half), y = clamp(spotAt.y, half, 1 - half);
+  zoomed.style.transform = `scale(${closerNow}) translate(${(.5 - x) * 100}%, ${(.5 - y) * 100}%)`;
+  $('zoom-text').textContent = (Math.round(closerNow * 10) / 10) + '×';
+  if (zoomed.readyState > 1) map.drawImage(zoomed, 0, 0, 192, 108);
+  Object.assign($('map-box').style, { left: (x - half) * 100 + '%', top: (y - half) * 100 + '%', width: half * 200 + '%', height: half * 200 + '%' });
+}
+
+/* Old clips from another program. It isn't in the app yet, so this only shows the idea. */
+const pour = $('pour'), pictures = ['canyon', 'frost', 'moss', 'rose', 'night', 'canyon', 'moss', 'rose', 'frost'];
+pour.innerHTML = pictures.map((id, i) => `<img src="media/still-${id}.jpg" alt="" loading="lazy" style="--i:${i};--x:${i % 3};--y:${Math.floor(i / 3)}">`).join('');
+let poured = false;
+watchView($('bring'), .45, seen => { if (!seen || poured) return; poured = true; setTimeout(() => $('bring').classList.add('in'), calm ? 0 : 500); });
+$('folder').onclick = () => { $('bring').classList.remove('in'); setTimeout(() => $('bring').classList.add('in'), 500); };
+
+/* The light around the editor and the video comes from the picture itself */
+const glows = [[$('clip-glow').getContext('2d'), clip, () => near], [$('movie-glow').getContext('2d'), $('movie'), () => true]], filmStill = new Image();
+filmStill.onload = () => glows[1][0].drawImage(filmStill, 0, 0, 32, 18); filmStill.src = 'media/film.jpg';
+let glowAt = 0;
+function follower(time) {
+  root.style.setProperty('--read', clamp(scrollY / Math.max(1, root.scrollHeight - innerHeight)).toFixed(4));
+  if (time - glowAt > 90) { glowAt = time; for (const [glow, from, on] of glows) if (on() && !from.paused && from.readyState > 1) { glow.globalAlpha = .4; glow.drawImage(from, 0, 0, 32, 18); } }
+  if (liveSeen && time - wrote > quick) {
+    wrote = time; const who = listen(time / 1000); writing = (writing + 1) % many; ticks[writing] = { who, v: levelsNow[who] }; if (flash > 0) flash -= .16; drawTicks();
+    bars.forEach((bar, i) => { bar.style.width = levelsNow[['Game', 'Microphone', 'Discord'][i]] * 100 + '%'; });
+    if (recording) $('record-time').textContent = stamp(performance.now() - recording);
+  }
+  if (lookSeen) drawZoom(time);
+  // A card steps back a little when the next one slides over it.
+  if (innerWidth > 900) cards.forEach((card, i) => { const next = cards[i + 1]; if (!next) return; const over = clamp(1 - (next.getBoundingClientRect().top - card.getBoundingClientRect().top) / card.offsetHeight); card.style.setProperty('--behind', over.toFixed(3)); });
+}
+const cards = [...document.querySelectorAll('.stack article')];
+
+/* Cards that lean towards the mouse */
+if (!calm) for (const card of document.querySelectorAll('[data-tilt]')) {
+  card.addEventListener('pointermove', event => { if (event.pointerType === 'touch') return; const r = card.getBoundingClientRect(); card.style.setProperty('--ry', ((event.clientX - r.left) / r.width - .5) * 14 + 'deg'); card.style.setProperty('--rx', ((event.clientY - r.top) / r.height - .5) * -10 + 'deg'); });
+  card.addEventListener('pointerleave', () => { card.style.setProperty('--ry', '0deg'); card.style.setProperty('--rx', '0deg'); });
+}
+
 /* One loop for everything that follows the scroll or the playhead */
-function frameStep() {
+function frameStep(time = 0) {
   film.style.setProperty('--p', game.currentTime / (game.duration || full));
   if (document.activeElement !== seek || !game.paused) seek.value = game.currentTime;
   $('clock').textContent = '00:' + game.currentTime.toFixed(2).padStart(5, '0');
   if (!clip.paused && (clip.currentTime >= final() - .05 || clip.currentTime < first() - .3)) clip.currentTime = first();
   $('head').style.setProperty('--p', clamp(clip.currentTime / full));
-  voices(); captions();
+  voices(); captions(); levels(); if (onStage) paint();
   if (!calm) {
     tell();
+    follower(time);
     const r = $('screen').getBoundingClientRect();
     if (r.top < innerHeight && r.bottom > 0) $('screen').style.setProperty('--z', .72 + .28 * clamp((innerHeight - r.top) / (innerHeight * .8)));
   }
   requestAnimationFrame(frameStep);
 }
-range(); show(); label(); stage(); frameStep();
+named(); range(); show(); label(); stage(); frameStep();
