@@ -71,7 +71,7 @@ for (const one of games) {
 function named() {
   for (const one of games) one.button.setAttribute('aria-pressed', one === playing);
   for (const place of document.querySelectorAll('.which')) place.textContent = playing.name;
-  $('strip').style.backgroundImage = `url(media/strip-${playing.id}.jpg)`;
+  $('strip').style.backgroundImage = `url(media/strip-${playing.id}.jpg)`; root.style.setProperty('--strip', `url(media/strip-${playing.id}.jpg)`);
   document.documentElement.dataset.game = playing.id;
 }
 function pickGame(one, from = game.currentTime) {
@@ -845,10 +845,85 @@ function follower(time) {
     if (recording) $('record-time').textContent = stamp(performance.now() - recording);
   }
   if (lookSeen) drawZoom(time);
+  whereNow(); drawPeek(time);
   // A card steps back a little when the next one slides over it.
   if (innerWidth > 900) cards.forEach((card, i) => { const next = cards[i + 1]; if (!next) return; const over = clamp(1 - (next.getBoundingClientRect().top - card.getBoundingClientRect().top) / card.offsetHeight); card.style.setProperty('--behind', over.toFixed(3)); });
 }
 const cards = [...document.querySelectorAll('.stack article')];
+
+/* The menu that comes along. Its playhead runs through the part of the page that is on screen. */
+const dock = $('dock'), stops = [...$('track').querySelectorAll('a')].map((link, i) => { link.style.setProperty('--n', i); return { link, part: document.querySelector(link.hash), was: '', here: false }; });
+let dockOn = false, airNow = '';
+function whereNow() {
+  const middle = innerHeight * .45, tops = stops.map(x => x.part.getBoundingClientRect().top), on = !root.classList.contains('locked') && tops[0] < innerHeight * .4;
+  if (on !== dockOn) { dockOn = on; dock.classList.toggle('on', on); dock.inert = !on; }
+  const air = part(tops[0], innerHeight * .9, 0).toFixed(2); if (air !== airNow) $('air').style.setProperty('--air', airNow = air);
+  if (!on) return;
+  const end = $('contact').getBoundingClientRect().top; let at = 0;
+  stops.forEach((stop, i) => {
+    const { link } = stop;
+    const done = part(middle, tops[i], tops[i + 1] ?? end), here = tops[i] <= middle && (tops[i + 1] ?? Infinity) > middle;
+    if (done.toFixed(2) !== stop.was) link.style.setProperty('--f', stop.was = done.toFixed(2));
+    if (here !== stop.here) { stop.here = here; if (here) link.setAttribute('aria-current', 'true'); else link.removeAttribute('aria-current'); }
+    if (here) at = link.offsetLeft + link.offsetWidth * done;
+  });
+  $('playhead').style.setProperty('--at', at.toFixed(1) + 'px');
+  const track = $('track'); if (track.scrollWidth > track.clientWidth + 2) track.scrollLeft = at - track.clientWidth / 2;
+}
+
+/* How sharp a smaller file is, in the app's three words. The picture really loses its detail here. */
+const peek = $('peek').getContext('2d'), tiny = document.createElement('canvas'), tinyPen = tiny.getContext('2d'), peekStill = new Image(), weight = $('weight');
+const looks = [[.1, 12], [.21, 28], [.28, 37], [.37, 43], [.48, 50], [.67, 58], [.86, 64], [1.35, 75], [1.75, 80], [2.2, 87], [3.6, 94], [7, 97]];
+function lookAt(given) { const i = looks.findIndex(([value]) => value >= given); if (i <= 0) return i ? 97 : 12; const [from, low] = looks[i - 1], [to, high] = looks[i]; return mix(low, high, (given - from) / (to - from)); }
+let peekSeen = false, weightOwn = false, weightNow = 24, weightDrawn = 0, weightFrom = 0;
+peekStill.src = 'media/still-rose.jpg'; watchView($('weighing'), .4, seen => { peekSeen = seen; weightFrom = performance.now(); });
+weight.oninput = () => { weightOwn = true; note('You made a clip smaller', 'media/still-rose.jpg'); };
+function drawPeek(time) {
+  if (!peekSeen && weightDrawn || !peekStill.complete || !peekStill.naturalWidth) return;
+  if (!weightOwn && !calm) weight.value = 21 + Math.cos((time - weightFrom) / 1500) * 18;
+  weightNow += (weight.value - weightNow) * .2; if (Math.abs(weight.value - weightNow) < .05) weightNow = +weight.value;
+  if (weightNow === weightDrawn) return; weightDrawn = weightNow;
+  const given = (weightNow * 8 * .965 / 30 - .128) / 1.72, look = given >= 1.75 ? 'Sharp' : given >= .72 ? 'Okay' : 'Blurry', good = clamp((lookAt(given) - 40) / 60); // the app's own numbers, for 30 seconds of a fast game
+  tiny.width = Math.round(mix(74, 960, clamp((lookAt(given) - 24) / 56) ** 1.6)); tiny.height = Math.round(tiny.width * 9 / 16); tinyPen.drawImage(peekStill, 0, 0, tiny.width, tiny.height);
+  peek.imageSmoothingQuality = 'high'; peek.drawImage(tiny, 0, 0, 960, 540);
+  $('weight-size').textContent = Math.round(weightNow) + ' MB'; $('gauge').style.width = Math.max(5, good * 100) + '%'; $('weighing').dataset.look = look;
+  if ($('weight-word').textContent !== look) $('weight-word').textContent = look;
+}
+
+/* Any length between 15 seconds and 5 minutes, chosen by dragging around the ring */
+const ring = $('ring'), ringPen = $('ring-ticks').getContext('2d'); let ringSeconds = 85;
+function ringTo(seconds, own) {
+  ringSeconds = clamp(Math.round(seconds / 5) * 5, 15, 300); const text = stamp(ringSeconds * 1000), turn = (ringSeconds - 15) / 285;
+  $('ring-time').textContent = text; ring.setAttribute('aria-valuenow', ringSeconds); ring.setAttribute('aria-valuetext', text);
+  ringPen.clearRect(0, 0, 600, 600); ringPen.lineCap = 'round'; ringPen.lineWidth = 9;
+  for (let i = 0; i < 72; i++) {
+    const a = i / 72 * Math.PI * 2 - Math.PI / 2, on = i / 72 <= turn, tip = Math.abs(i / 72 - turn) < .008, far = 262 + (on ? 6 + 12 * wave(i, .9, .37) : 0) + (tip ? 12 : 0);
+    ringPen.strokeStyle = tip ? '#fff' : on ? '#ff6a58' : '#ffffff33'; ringPen.beginPath(); ringPen.moveTo(300 + Math.cos(a) * 226, 300 + Math.sin(a) * 226); ringPen.lineTo(300 + Math.cos(a) * far, 300 + Math.sin(a) * far); ringPen.stroke();
+  }
+  if (own) note('You chose your own clip length');
+}
+ring.onpointerdown = event => {
+  ring.setPointerCapture(event.pointerId); let last = null;
+  const go = e => { const r = ring.getBoundingClientRect(); let turn = (Math.atan2(e.clientY - r.top - r.height / 2, e.clientX - r.left - r.width / 2) / Math.PI / 2 + 1.25) % 1; if (last !== null && Math.abs(turn - last) > .5) turn = last > .5 ? 1 : 0; last = turn; ringTo(15 + turn * 285, true); }; // it stops at both ends
+  go(event); ring.onpointermove = go; ring.onpointerup = ring.onpointercancel = () => { ring.onpointermove = null; };
+};
+ring.onkeydown = event => { const by = { ArrowUp: 5, ArrowRight: 5, ArrowDown: -5, ArrowLeft: -5, PageUp: 30, PageDown: -30, Home: -300, End: 300 }[event.key]; if (by) { event.preventDefault(); ringTo(ringSeconds + by, true); } };
+ringTo(85);
+
+/* The message over the game: on your screen, but not in the clip */
+const cornerGame = $('corner-game'), cornerPen = $('corner-clip').getContext('2d', { alpha: false }); let cornerSeen = false, cornerOwn = false, cornerEnd;
+const cornerStill = new Image(); cornerStill.onload = () => cornerPen.drawImage(cornerStill, 0, 0, 480, 270); cornerStill.src = 'media/still-frost.jpg';
+function cornerSay() { const box = $('corner-saved'); box.classList.remove('on'); void box.offsetWidth; box.classList.add('on'); clearTimeout(cornerEnd); cornerEnd = setTimeout(() => box.classList.remove('on'), 2600); }
+$('corner-press').onclick = () => { cornerOwn = true; fx.key(); setTimeout(fx.save, 160); cornerSay(); note('You saw the message', 'media/still-frost.jpg'); };
+watchView($('corner'), .5, seen => { cornerSeen = seen; if (seen && !cornerOwn) setTimeout(cornerSay, 700); });
+if (!calm) setInterval(() => { if (cornerSeen && !cornerOwn && !document.hidden) cornerSay(); }, 5200);
+
+// The clip is copied from the game only when the game has a new picture
+if (cornerGame.requestVideoFrameCallback) (function copy() { cornerGame.requestVideoFrameCallback(() => { if (cornerSeen) cornerPen.drawImage(cornerGame, 0, 0, 480, 270); copy(); }); })();
+else cornerGame.addEventListener('timeupdate', () => cornerPen.drawImage(cornerGame, 0, 0, 480, 270));
+
+/* The edge of a card lights up near the mouse */
+for (const card of document.querySelectorAll('.stack article, .soon article')) card.addEventListener('pointermove', event => { const r = card.getBoundingClientRect(); card.style.setProperty('--px', event.clientX - r.left + 'px'); card.style.setProperty('--py', event.clientY - r.top + 'px'); });
 
 /* Cards that lean towards the mouse */
 if (!calm) for (const card of document.querySelectorAll('[data-tilt]')) {

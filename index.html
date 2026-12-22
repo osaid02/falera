@@ -7,7 +7,7 @@
 <title>Falera: game replays and clips for Windows</title>
 <meta name="description" content="Falera keeps the last moments of your game. Press one button after the play, trim it, and mute the noise. Try it on this page.">
 <link rel="icon" href="media/logo.png">
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=8">
 <meta property="og:title" content="Play first. Clip later.">
 <meta property="og:description" content="Falera keeps the last moments of your game. Try it on the page.">
 <meta property="og:image" content="https://osaid02.github.io/falera/media/share.jpg?v=2">
@@ -17,7 +17,7 @@
 <link rel="canonical" href="https://osaid02.github.io/falera/">
 <meta name="twitter:card" content="summary_large_image">
 <script src="sounds.js?v=4" defer></script>
-<script src="script.js?v=6" defer></script>
+<script src="script.js?v=7" defer></script>
 </head>
 <body>
 <svg class="symbols" aria-hidden="true">
@@ -38,6 +38,12 @@
 </header>
 
 <i class="line" id="line" aria-hidden="true"></i>
+<div class="air" id="air" aria-hidden="true"><i></i><i></i></div>
+<div class="dock" id="dock" inert>
+  <a class="brand" href="#top" aria-label="Back to the top"><img src="media/logo.png" alt="" width="34" height="34"></a>
+  <nav id="track" aria-label="Parts of the page"><a href="#guide">How it works</a><a href="#video">Video</a><a href="#features">Features</a><a href="#soon">New</a><a href="#discord">Discord</a><a href="#questions">Questions</a><i id="playhead" aria-hidden="true"></i></nav>
+  <a class="pill" href="#contact"><svg><use href="#i-discord"/></svg><span>Contact me</span></a>
+</div>
 <main id="top">
 <section class="hero" aria-labelledby="headline">
   <div class="scene"><video id="game" autoplay muted playsinline aria-label="A ship chasing drones"></video><canvas id="back" width="1280" height="720"></canvas><canvas id="wipe" width="1280" height="720"></canvas></div>
@@ -129,7 +135,7 @@
   </div>
 </section>
 
-<section class="stack shell" aria-label="What Falera does">
+<section class="stack shell" id="features" aria-label="What Falera does">
   <article>
     <div><h2>Set it once. Forget it’s there.</h2><p>Choose how much to keep, any length from 15 seconds to 5 minutes, and which button saves it. Falera holds it in memory and writes a file only when you press.</p><p>Want the whole match? Press Record. Replay keeps working while it runs.</p></div>
     <div class="live" id="live">
@@ -180,8 +186,23 @@
       <div class="move"><button id="folder" aria-label="Pour the old clips in again"><svg viewBox="0 0 120 96" aria-hidden="true"><path class="rear" d="M6 14q0-8 8-8h28l12 12h52q8 0 8 8v56q0 8-8 8H14q-8 0-8-8z"/><path class="lid" d="M6 38q0-8 8-8h92q8 0 8 8v44q0 8-8 8H14q-8 0-8-8z"/></svg><span>Old clips</span></button><div class="pour" id="pour" aria-hidden="true"></div></div>
     </article>
     <article id="lighter">
-      <div><h3>Smaller files, better picture.</h3><p>Save a clip smaller and it still looks like your game. Falera shows how sharp it will be before you save it.</p></div>
-      <div class="squeeze" aria-hidden="true"><i></i><img src="media/still-rose.jpg" alt="" loading="lazy"></div>
+      <div><h3>Smaller files, better picture.</h3><p>Falera shows how sharp your clip will be before you save it. This one is 30 seconds long. Drag its size and see.</p></div>
+      <div class="weighing" id="weighing">
+        <div class="peek"><canvas id="peek" width="960" height="540" role="img" aria-label="A race through a pink canyon"></canvas><b id="weight-size">24 MB</b></div>
+        <div class="gauge"><span aria-hidden="true"><i id="gauge"></i></span><b id="weight-word" role="status">Sharp</b></div>
+        <input type="range" id="weight" min="2" max="40" step="1" value="24" aria-label="Size of the file, in MB">
+      </div>
+    </article>
+    <article id="any">
+      <div><h3>Any length you like.</h3><p>15 seconds, 5 minutes, or something in between. Drag around the ring.</p></div>
+      <div class="ring" id="ring" role="slider" tabindex="0" aria-label="Clip length" aria-valuemin="15" aria-valuemax="300" aria-valuenow="85" aria-valuetext="1:25"><canvas id="ring-ticks" width="600" height="600" aria-hidden="true"></canvas><p><span>Save the last</span><b id="ring-time">1:25</b></p></div>
+    </article>
+    <article id="corner">
+      <div><h3>You’ll know it worked.</h3><p>A small message and a soft sound tell you the clip is safe. Neither of them ends up in it.</p><button class="primary" id="corner-press">Save a clip</button></div>
+      <div class="twins">
+        <figure><div class="pane"><video id="corner-game" data-live="media/game-frost.mp4" poster="media/still-frost.jpg" muted loop playsinline preload="none" aria-hidden="true" tabindex="-1"></video><div class="saved" id="corner-saved" aria-hidden="true"><svg class="lit" viewBox="-28 -28 56 56"></svg><span><b>Replay saved</b><i>Frostline</i></span></div></div><figcaption>Your screen</figcaption></figure>
+        <figure><div class="pane"><canvas id="corner-clip" width="480" height="270" role="img" aria-label="The same game without the message"></canvas></div><figcaption>Your clip</figcaption></figure>
+      </div>
     </article>
   </div>
 </section>
