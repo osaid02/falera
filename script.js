@@ -554,13 +554,18 @@ if (!location.hash && scrollY < 3) {
   fits();
 } else follow();
 
-/* Falera's "Download" button on Discord links to #get, the answer about getting it. */
+/* Falera's "Download" button on Discord links to #get, the part about getting it. */
 function answer() {
-  if (location.hash !== '#get') return;
-  $('get').open = true;
-  $('get').scrollIntoView({ block: 'center', behavior: 'instant' });
+  if (location.hash === '#get') $('get').scrollIntoView({ behavior: 'instant' });
 }
-addEventListener('hashchange', answer); addEventListener('load', answer); answer();
+addEventListener('load', answer); answer();
+if (location.hash === '#get') { // the parts above it are still finding their size
+  const stay = new ResizeObserver(answer), stop = () => stay.disconnect(); stay.observe(document.body); setTimeout(stop, 4000);
+  for (const type of ['wheel', 'touchstart', 'pointerdown', 'keydown']) addEventListener(type, stop, { once: true, passive: true });
+}
+const why = () => { $('warn').open = true; $('warn').scrollIntoView({ block: 'center' }); };
+for (const link of document.querySelectorAll('a[href="#warn"]')) link.addEventListener('click', event => { event.preventDefault(); why(); });
+if (location.hash === '#warn') addEventListener('load', why);
 
 /* The video */
 const movie = $('movie');
@@ -845,7 +850,7 @@ function follower(time) {
     if (recording) $('record-time').textContent = stamp(performance.now() - recording);
   }
   if (lookSeen) drawZoom(time);
-  whereNow(); drawPeek(time);
+
   // A card steps back a little when the next one slides over it.
   if (innerWidth > 900) cards.forEach((card, i) => { const next = cards[i + 1]; if (!next) return; const over = clamp(1 - (next.getBoundingClientRect().top - card.getBoundingClientRect().top) / card.offsetHeight); card.style.setProperty('--behind', over.toFixed(3)); });
 }
@@ -853,13 +858,14 @@ const cards = [...document.querySelectorAll('.stack article')];
 
 /* The menu that comes along. Its playhead runs through the part of the page that is on screen. */
 const dock = $('dock'), stops = [...$('track').querySelectorAll('a')].map((link, i) => { link.style.setProperty('--n', i); return { link, part: document.querySelector(link.hash), was: '', here: false }; });
-let dockOn = false, airNow = '';
+let dockOn = false, airNow = '', atGet = false;
 function whereNow() {
   const middle = innerHeight * .45, tops = stops.map(x => x.part.getBoundingClientRect().top), on = !root.classList.contains('locked') && tops[0] < innerHeight * .4;
   if (on !== dockOn) { dockOn = on; dock.classList.toggle('on', on); dock.inert = !on; }
   const air = part(tops[0], innerHeight * .9, 0).toFixed(2); if (air !== airNow) $('air').style.setProperty('--air', airNow = air);
   if (!on) return;
-  const end = $('contact').getBoundingClientRect().top; let at = 0;
+  const end = $('get').getBoundingClientRect().top; let at = 0;
+  const ready = end < middle && $('contact').getBoundingClientRect().top > middle; if (ready !== atGet) document.querySelector('.dock .get').classList.toggle('here', atGet = ready);
   stops.forEach((stop, i) => {
     const { link } = stop;
     const done = part(middle, tops[i], tops[i + 1] ?? end), here = tops[i] <= middle && (tops[i + 1] ?? Infinity) > middle;
@@ -867,6 +873,7 @@ function whereNow() {
     if (here !== stop.here) { stop.here = here; if (here) link.setAttribute('aria-current', 'true'); else link.removeAttribute('aria-current'); }
     if (here) at = link.offsetLeft + link.offsetWidth * done;
   });
+  if (end <= middle) { const { link } = stops.at(-1); at = link.offsetLeft + link.offsetWidth; } // the film is over, and the next thing is the download
   $('playhead').style.setProperty('--at', at.toFixed(1) + 'px');
   const track = $('track'); if (track.scrollWidth > track.clientWidth + 2) track.scrollLeft = at - track.clientWidth / 2;
 }
@@ -889,6 +896,42 @@ function drawPeek(time) {
   $('weight-size').textContent = Math.round(weightNow) + ' MB'; $('gauge').style.width = Math.max(5, good * 100) + '%'; $('weighing').dataset.look = look;
   if ($('weight-word').textContent !== look) $('weight-word').textContent = look;
 }
+
+/* Getting Falera. The link always gives the newest installer. A phone or a Mac can send the page to a PC instead. */
+const getTicks = $('get-ticks').getContext('2d'), forWindows = /Windows/.test(navigator.userAgent); let getSeen = false, gotAt = 0, getStill = false;
+watchView($('get'), .05, seen => { getSeen = seen; });
+if (!forWindows) {
+  $('get-line').textContent = 'Falera runs on a Windows PC. Send this page to yours, and get it there.'; $('get-button').querySelector('span').textContent = navigator.share ? 'Send it to my PC' : 'Copy the link'; $('get-button').querySelector('use').setAttribute('href', '#i-send'); document.querySelector('.grab-ring .arrow use').setAttribute('href', '#i-send');
+  $('get-next').querySelector('span').textContent = 'FaleraSetup.exe, in the downloads of your PC.';
+}
+async function get(event) {
+  if (!forWindows) {
+    event.preventDefault(); const url = 'https://falera.online/#get';
+    try { if (navigator.share) await navigator.share({ title: 'Falera', url }); else await navigator.clipboard.writeText(url); } catch { return; }
+    $('get-button').querySelector('span').textContent = navigator.share ? 'Sent' : 'Link copied'; $('get-said').textContent = 'Now open it on your PC.';
+  } else { $('get-button').querySelector('span').textContent = 'It’s downloading'; $('get-said').textContent = 'It’s downloading. Open FaleraSetup.exe when it’s done.'; note('You got Falera'); }
+  if (!gotAt) { gotAt = performance.now(); $('get').classList.add('got'); getStill = false; fx.key(); setTimeout(fx.save, calm ? 0 : 700); }
+}
+$('get-button').onclick = $('get-ring').onclick = get;
+function drawGet(time) {
+  if (getStill) return; if (calm) getStill = true;
+  const full = gotAt ? calm ? 1 : clamp((time - gotAt) / 800) : 0, head = calm ? .12 : time / 5200 % 1; if (full === 1 && time - gotAt > 1500) getStill = true;
+  getTicks.clearRect(0, 0, 720, 720); getTicks.lineCap = 'round'; getTicks.lineWidth = 8;
+  for (let i = 0; i < 84; i++) {
+    const at = i / 84, a = at * Math.PI * 2 - Math.PI / 2, behind = (head - at + 1) % 1, glow = clamp(1 - behind / .42), on = gotAt && at <= full, far = 292 + (on ? 14 + 16 * wave(i, .9, .37) : 34 * glow * wave(i, .9, .37) + 6);
+    getTicks.strokeStyle = on ? '#3ddc97' : gotAt ? '#ffffff40' : `rgba(255, ${Math.round(255 - 135 * glow)}, ${Math.round(255 - 160 * glow)}, ${(.3 + .7 * glow).toFixed(2)})`;
+    getTicks.beginPath(); getTicks.moveTo(360 + Math.cos(a) * 246, 360 + Math.sin(a) * 246); getTicks.lineTo(360 + Math.cos(a) * far, 360 + Math.sin(a) * far); getTicks.stroke();
+  }
+}
+// Which version it is, when GitHub answers. The page works the same without it.
+const newest = new IntersectionObserver(async list => {
+  if (!list.at(-1).isIntersecting) return; newest.disconnect();
+  try {
+    const release = await (await fetch('https://api.github.com/repos/osaid02/falera/releases/latest')).json(), file = release.assets.find(x => x.name === 'FaleraSetup.exe'), version = /^v(\d+(?:\.\d+)+)$/.exec(release.tag_name)[1];
+    $('get-facts').textContent = `Version ${version}, ${Math.round(file.size / 1e6)} MB, for Windows 10 and 11`;
+  } catch {}
+}, { rootMargin: '600px' });
+newest.observe($('get'));
 
 /* Any length between 15 seconds and 5 minutes, chosen by dragging around the ring */
 const ring = $('ring'), ringPen = $('ring-ticks').getContext('2d'); let ringSeconds = 85;
@@ -939,6 +982,7 @@ function frameStep(time = 0) {
   if (!clip.paused && (clip.currentTime >= final() - .05 || clip.currentTime < first() - .3)) clip.currentTime = first();
   $('head').style.setProperty('--p', clamp(clip.currentTime / full));
   voices(); captions(); levels(); if (onStage) paint();
+  whereNow(); drawPeek(time); if (getSeen) drawGet(time);
   if (!calm) {
     tell();
     follower(time);

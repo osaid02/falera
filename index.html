@@ -7,7 +7,7 @@
 <title>Falera: game replays and clips for Windows</title>
 <meta name="description" content="Falera keeps the last moments of your game. Press one button after the play, trim it, and mute the noise. Try it on this page.">
 <link rel="icon" href="media/logo.png">
-<link rel="stylesheet" href="style.css?v=8">
+<link rel="stylesheet" href="style.css?v=9">
 <meta property="og:title" content="Play first. Clip later.">
 <meta property="og:description" content="Falera keeps the last moments of your game. Try it on the page.">
 <meta property="og:image" content="https://falera.online/media/share.jpg?v=2">
@@ -17,7 +17,7 @@
 <link rel="canonical" href="https://falera.online/">
 <meta name="twitter:card" content="summary_large_image">
 <script src="sounds.js?v=4" defer></script>
-<script src="script.js?v=7" defer></script>
+<script src="script.js?v=8" defer></script>
 </head>
 <body>
 <svg class="symbols" aria-hidden="true">
@@ -26,6 +26,8 @@
   <symbol id="i-pause" viewBox="0 0 24 24"><path stroke-width="4.5" d="M7 5v14M17 5v14"/></symbol>
   <symbol id="i-on" viewBox="0 0 24 24"><path d="M11 4 6 9H3v6h3l5 5zM15 9q3 3 0 6m3-9q6 6 0 12"/></symbol>
   <symbol id="i-off" viewBox="0 0 24 24"><path d="M11 4 6 9H3v6h3l5 5zM16 10l5 5m0-5-5 5"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M21 3 10 14M21 3l-7 18-4-7-7-4z"/></symbol>
+  <symbol id="i-get" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></symbol>
   <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v15m-7-7 7 7 7-7"/></symbol>
   <symbol id="i-move" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="m4 13 5 5L20 6"/></symbol>
@@ -33,8 +35,8 @@
 
 <header>
   <a class="brand" href="#top"><img src="media/logo.png" alt="" width="38" height="38">Falera</a>
-  <nav aria-label="Page"><a href="#guide">How it works</a><a href="#video">Video</a><a href="#discord">Discord</a><a href="#questions">Questions</a></nav>
-  <a class="pill" href="#contact"><svg><use href="#i-discord"/></svg>Contact me</a>
+  <nav aria-label="Page"><a href="#guide">How it works</a><a href="#video">Video</a><a href="#discord">Discord</a><a href="#questions">Questions</a><a href="#contact">Contact</a></nav>
+  <a class="pill get" href="#get"><svg><use href="#i-get"/></svg>Download</a>
 </header>
 
 <i class="line" id="line" aria-hidden="true"></i>
@@ -42,7 +44,8 @@
 <div class="dock" id="dock" inert>
   <a class="brand" href="#top" aria-label="Back to the top"><img src="media/logo.png" alt="" width="34" height="34"></a>
   <nav id="track" aria-label="Parts of the page"><a href="#guide">How it works</a><a href="#video">Video</a><a href="#features">Features</a><a href="#soon">New</a><a href="#discord">Discord</a><a href="#questions">Questions</a><i id="playhead" aria-hidden="true"></i></nav>
-  <a class="pill" href="#contact"><svg><use href="#i-discord"/></svg><span>Contact me</span></a>
+  <a class="pill get" href="#get" aria-label="Download"><svg><use href="#i-get"/></svg><span>Download</span></a>
+  <a class="pill hello" href="#contact" aria-label="Contact me"><svg><use href="#i-discord"/></svg></a>
 </div>
 <main id="top">
 <section class="hero" aria-labelledby="headline">
@@ -241,11 +244,28 @@
 <section class="questions shell" id="questions">
   <h2>Questions</h2>
   <div>
-    <details id="get"><summary>Where can I get it?</summary><p>There’s no download yet. I’m still building it. If you want to know more, <a href="#contact">message me on Discord</a>.</p></details>
+    <details><summary>Is it free?</summary><p>Yes, and you don’t need an account. Use it on as many of your PCs as you like.</p></details>
     <details><summary>What do I need?</summary><p>A Windows 10 or 11 PC with an NVIDIA or Intel graphics card that can record video. AMD should work too, but nobody has tried it yet. Two cards? You pick which one records.</p></details>
     <details><summary>Do my clips go online?</summary><p>No. Recording and editing happen on your PC, and clips stay in a folder you choose.</p></details>
     <details><summary>Does it record all the time?</summary><p>Only while Replay is on. It holds your screen and sound in memory, and older moments are dropped as new ones come in.</p></details>
     <details><summary>Which sounds can I mute?</summary><p>The game, your microphone, Discord, Spotify and Chrome are each recorded on their own row. Mute a whole row, or just a few seconds of it.</p></details>
+    <details><summary>How do I get new versions?</summary><p>Falera looks for them by itself and tells you when there’s one. Your clips and settings stay.</p></details>
+    <details id="warn"><summary>Why does Windows warn me?</summary><p>Windows warns about apps it doesn’t know yet. Falera is new, and it doesn’t have the paid certificate that tells Windows who made it. An antivirus can guess wrong about it too. Only download it from this page. If you’re not sure, don’t open it, and <a href="#contact">ask me first</a>.</p></details>
+  </div>
+</section>
+
+<section class="grab" id="get" aria-labelledby="get-title">
+  <div class="shell grab-grid">
+    <div>
+      <h2 id="get-title">Keep your next one.</h2>
+      <p id="get-line">Falera is free. No account, just your game and one button.</p>
+      <a class="primary" id="get-button" href="https://github.com/osaid02/falera/releases/latest/download/FaleraSetup.exe"><svg><use href="#i-get"/></svg><span>Download for Windows</span></a>
+      <p class="facts" id="get-facts">For Windows 10 and 11</p>
+      <p class="facts">Windows may warn you, because Falera is new. <a href="#warn">Why?</a></p>
+    </div>
+    <a class="grab-ring" id="get-ring" href="https://github.com/osaid02/falera/releases/latest/download/FaleraSetup.exe" aria-hidden="true" tabindex="-1"><canvas id="get-ticks" width="720" height="720"></canvas><span><svg class="arrow"><use href="#i-get"/></svg><svg class="tick"><use href="#i-check"/></svg></span></a>
+    <ol class="next" id="get-next"><li><b>Open the file</b><span>FaleraSetup.exe, in your downloads.</span></li><li><b>Play your game</b><span>Falera waits quietly behind it.</span></li><li><b>Press your button</b><span>Falera already has the good part.</span></li></ol>
+    <p class="said" id="get-said" role="status"></p>
   </div>
 </section>
 
@@ -262,7 +282,7 @@
 </section>
 </main>
 
-<footer class="shell"><a class="brand" href="#top"><img src="media/logo.png" width="28" height="28" alt="">Falera</a><p>The games and sounds on this page are made up for it. Falera isn’t connected to Discord, Spotify, Google or NVIDIA.</p><p class="rights">© 2026 osaid02. All rights reserved. <a href="terms.html">Terms</a></p></footer>
+<footer class="shell"><a class="brand" href="#top"><img src="media/logo.png" width="28" height="28" alt="">Falera</a><p>The games and sounds on this page are made up for it. Falera isn’t connected to Discord, Spotify, Google or NVIDIA.</p><p class="rights">© 2026 osaid02. All rights reserved. <a href="#get">Download</a> <a href="terms.html">Terms</a></p></footer>
 <div class="toast" id="toast" role="status" hidden><svg class="lit" viewBox="-28 -28 56 56" aria-hidden="true"></svg><span><b>Replay saved</b><i class="which">Canyon Run</i></span></div>
 </body>
 </html>
