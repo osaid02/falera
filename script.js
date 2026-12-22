@@ -173,10 +173,36 @@ const firstTouch = event => { if (blocked && event.isTrusted && !['Escape', 'Tab
 addEventListener('pointerup', firstTouch, true); addEventListener('keydown', firstTouch, true);
 
 /* The story: scrolling plays the moment, stops it, then winds it back */
-const story = $('story'), frame = $('frame'), lines = [...$('lines').children], keys = document.querySelector('.big');
+const story = $('story'), frame = $('frame'), lines = [...$('lines').children], keys = document.querySelector('.big'), back2 = frame.querySelector('.back');
 const part = (x, a, b) => clamp((x - a) / (b - a));
 const span = 3.7, times = [[.02, .27], [.31, .5], [.575, .745], [.8, 1.1]];
-let now = 0, spot = 0, caught = false;
+let now = 0, spot = 0, caught = false, storyAt = 0;
+// Writes a style only when it changed, so the browser has nothing to do on quiet pictures.
+const kept = new WeakMap();
+function put(element, name, value) {
+  let old = kept.get(element); if (!old) kept.set(element, old = {}); value = String(value); if (old[name] === value) return;
+  old[name] = value; element.style.setProperty(name, value);
+}
+// Forwards the video really plays, up to four times faster when you scroll on, and it doesn't stop when you do. Jumping from picture to picture looks choppy.
+// Only winding back jumps, softened by the clock and not by the picture: screens show 60 of them a second, or 144, or more.
+function wind(x, gone) {
+  if (rewind.readyState < 2) return;
+  if (x > .52 && x < .79) {
+    if (!rewind.paused) rewind.pause();
+    now += (spot - now) * (1 - Math.exp(-gone / 130));
+    if (!rewind.seeking && Math.abs(rewind.currentTime - now) > .016) rewind.currentTime = now;
+    return;
+  }
+  if (rewind.seeking) return;
+  now = rewind.currentTime;
+  if (now >= span - .03) {
+    if (x < .29 || x > .79) rewind.currentTime = now = 0; else { if (!rewind.paused) rewind.pause(); return; } // "And nobody was recording."
+  }
+  const speed = Math.round(clamp((spot - now) * 3, 1, 4) * 4) / 4;
+  if (rewind.playbackRate !== speed) rewind.playbackRate = speed;
+  if (rewind.paused) rewind.play().catch(() => {});
+}
+rewind.addEventListener('loadeddata', () => { if (storyAt) rewind.currentTime = now = spot; });
 const soft = x => x * x * (3 - 2 * x), mix = (a, b, t) => a + (b - a) * t;
 // While it winds back, the picture is one of sixteen on a big reel that turns the wrong way.
 const reel = (() => {
@@ -211,28 +237,24 @@ vec3 c=texture(t,vec2((mod(i,4.)+u.x)/4.,(floor(i/4.)+1.-u.y)/4.)).rgb;c*=mix(.2
   };
 })();
 function tell() {
-  if (!story.offsetHeight) return; // put away after a clip
-  const top = story.getBoundingClientRect().top, room = story.offsetHeight - innerHeight;
-  if (top > innerHeight || top < -story.offsetHeight) return;
+  const tall = story.offsetHeight, top = tall && story.getBoundingClientRect().top, room = tall - innerHeight, time = performance.now();
+  if (!tall || top > innerHeight || top < -tall) { if (!rewind.paused) rewind.pause(); storyAt = 0; return; } // put away after a clip, or not on the screen
   const x = clamp(-top / room);
   spot = x < .52 ? part(x, 0, .3) * span : span - part(x, .52, .78) * (span - .25);
   if (x > .8) spot = .25 + part(x, .8, 1) * .55;
-  now += (spot - now) * .22;
-  if (!rewind.seeking && rewind.readyState > 1 && Math.abs(rewind.currentTime - now) > .02) rewind.currentTime = now;
-  const hits = now < .85 ? '' : now < 1.72 ? 'Takedown' : now < 2.92 ? 'Double takedown' : 'Triple takedown';
+  wind(x, storyAt ? Math.min(100, time - storyAt) : 16); storyAt = time;
+  const hits = now < .85 || x > .79 || top > innerHeight * .35 ? '' : now < 1.72 ? 'Takedown' : now < 2.92 ? 'Double takedown' : 'Triple takedown';
   if ($('feat').textContent !== hits) { $('feat').textContent = hits; $('feat').classList.remove('hit'); void $('feat').offsetWidth; $('feat').classList.add('hit'); }
   const grey = part(x, .29, .35) * (1 - part(x, .53, .6));
-  $('moment').style.filter = grey ? `grayscale(${grey}) brightness(${1 - grey * .45})` : '';
-  frame.querySelector('.back').style.opacity = part(x, .52, .56) * (1 - part(x, .74, .79));
+  put($('moment'), 'filter', grey ? `grayscale(${grey}) brightness(${1 - grey * .45})` : 'none');
+  put(back2, 'opacity', part(x, .52, .56) * (1 - part(x, .74, .79)));
   const small = part(x, .84, 1), out = soft(part(x, .5, .6)) * (1 - soft(part(x, .73, .81))), gate = innerWidth < 900 ? .56 : .42;
   const size = reel.draw(now / 3.733, 1 - out * (1 - gate), out) ? 1 - out * (1 - gate) : 1;
-  frame.style.setProperty('--z', size * (1 - small * .14));
-  frame.style.setProperty('--r', small * 34 + (1 - size) * 60 + 'px'); frame.style.setProperty('--shade', 1 - out); frame.classList.toggle('gate', size < .9);
+  put(frame, '--z', size * (1 - small * .14)); put(frame, '--r', small * 34 + (1 - size) * 60 + 'px'); put(frame, '--shade', 1 - out); frame.classList.toggle('gate', size < .9);
   lines.forEach((line, i) => {
     const [a, b] = times[i], on = i ? part(x, a, a + .035) : part(top, innerHeight * .5, innerHeight * .1);
     const off = part(x, b - .035, b);
-    line.style.opacity = on * (1 - off);
-    line.style.transform = `translateY(${(1 - on) * 34 - off * 34}px)`;
+    put(line, 'opacity', on * (1 - off)); put(line, 'transform', `translateY(${(1 - on) * 34 - off * 34}px)`);
   });
   const press = x > .88;
   keys.classList.toggle('down', press && x < .92);
@@ -844,7 +866,6 @@ const glows = [[$('clip-glow').getContext('2d'), clip, () => near], [$('movie-gl
 filmStill.onload = () => glows[1][0].drawImage(filmStill, 0, 0, 32, 18); filmStill.src = 'media/film.jpg?v=2';
 let glowAt = 0;
 function follower(time) {
-  root.style.setProperty('--read', clamp(scrollY / Math.max(1, root.scrollHeight - innerHeight)).toFixed(4));
   if (time - glowAt > 90) { glowAt = time; for (const [glow, from, on] of glows) if (on() && !from.paused && from.readyState > 1) { glow.globalAlpha = .4; glow.drawImage(from, 0, 0, 32, 18); } }
   if (liveSeen && time - wrote > quick) {
     wrote = time; const who = listen(time / 1000); writing = (writing + 1) % many; ticks[writing] = { who, v: levelsNow[who] }; if (flash > 0) flash -= .16; drawTicks();
@@ -854,20 +875,27 @@ function follower(time) {
   if (lookSeen) drawZoom(time);
 
   // A card steps back a little when the next one slides over it.
-  if (innerWidth > 900) cards.forEach((card, i) => { const next = cards[i + 1]; if (!next) return; const over = clamp(1 - (next.getBoundingClientRect().top - card.getBoundingClientRect().top) / card.offsetHeight); card.style.setProperty('--behind', over.toFixed(3)); });
+  if (innerWidth > 900 && cardsSeen) { const at = cards.map(card => card.getBoundingClientRect().top), tall = cards.map(card => card.offsetHeight); cards.forEach((card, i) => { if (i + 1 < cards.length) put(card, '--behind', clamp(1 - (at[i + 1] - at[i]) / tall[i]).toFixed(3)); }); }
 }
 const cards = [...document.querySelectorAll('.stack article')];
 
 /* The menu that comes along. Its playhead runs through the part of the page that is on screen. */
 const dock = $('dock'), stops = [...$('track').querySelectorAll('a')].map((link, i) => { link.style.setProperty('--n', i); return { link, part: document.querySelector(link.hash), was: '', here: false }; });
-let dockOn = false, airNow = '', atGet = false;
+let dockOn = false, airNow = '', atGet = false, wasLocked = true;
+// Where the parts are is only measured again when the page changes its size. Asking on every picture makes the browser lay out the page each time.
+let places = [], pageRoom = 1, lastY = -1;
+const measure = () => { places = [...stops.map(x => x.part), $('get'), $('contact')].map(part => part.getBoundingClientRect().top + scrollY); pageRoom = Math.max(1, root.scrollHeight - innerHeight); lastY = -1; };
+new ResizeObserver(measure).observe(document.body); addEventListener('resize', measure); measure();
+let cardsSeen = false; watchView($('features'), 0, seen => { cardsSeen = seen; });
 function whereNow() {
-  const middle = innerHeight * .45, tops = stops.map(x => x.part.getBoundingClientRect().top), on = !root.classList.contains('locked') && tops[0] < innerHeight * .4;
+  const y = scrollY, locked = root.classList.contains('locked'); if (y === lastY && locked === wasLocked) return; lastY = y; wasLocked = locked;
+  const read = clamp(y / pageRoom).toFixed(4); put($('line'), '--read', read); if (airNow > 0) put($('air'), '--read', read);
+  const middle = innerHeight * .45, tops = places.slice(0, stops.length).map(at => at - y), on = !locked && tops[0] < innerHeight * .4;
   if (on !== dockOn) { dockOn = on; dock.classList.toggle('on', on); dock.inert = !on; }
   const air = part(tops[0], innerHeight * .9, 0).toFixed(2); if (air !== airNow) $('air').style.setProperty('--air', airNow = air);
   if (!on) return;
-  const end = $('get').getBoundingClientRect().top; let at = 0;
-  const ready = end < middle && $('contact').getBoundingClientRect().top > middle; if (ready !== atGet) document.querySelector('.dock .get').classList.toggle('here', atGet = ready);
+  const end = places[stops.length] - y; let at = 0;
+  const ready = end < middle && places[stops.length + 1] - y > middle; if (ready !== atGet) document.querySelector('.dock .get').classList.toggle('here', atGet = ready);
   stops.forEach((stop, i) => {
     const { link } = stop;
     const done = part(middle, tops[i], tops[i + 1] ?? end), here = tops[i] <= middle && (tops[i + 1] ?? Infinity) > middle;
@@ -978,13 +1006,16 @@ if (!calm) for (const card of document.querySelectorAll('[data-tilt]')) {
 
 /* One loop for everything that follows the scroll or the playhead */
 function frameStep(time = 0) {
-  film.style.setProperty('--p', game.currentTime / (game.duration || full));
-  if (document.activeElement !== seek || !game.paused) seek.value = game.currentTime;
-  $('clock').textContent = '00:' + game.currentTime.toFixed(2).padStart(5, '0');
+  if (!calm) whereNow(); // first the measuring, then the changes
+  if (onStage) {
+    film.style.setProperty('--p', game.currentTime / (game.duration || full));
+    if (document.activeElement !== seek || !game.paused) seek.value = game.currentTime;
+    $('clock').textContent = '00:' + game.currentTime.toFixed(2).padStart(5, '0');
+  }
   if (!clip.paused && (clip.currentTime >= final() - .05 || clip.currentTime < first() - .3)) clip.currentTime = first();
-  $('head').style.setProperty('--p', clamp(clip.currentTime / full));
+  put($('head'), '--p', clamp(clip.currentTime / full));
   voices(); captions(); levels(); if (onStage) paint();
-  whereNow(); drawPeek(time); if (getSeen) drawGet(time);
+  if (calm) whereNow(); drawPeek(time); if (getSeen) drawGet(time);
   if (!calm) {
     tell();
     follower(time);
