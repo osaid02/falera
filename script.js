@@ -563,6 +563,8 @@ if (location.hash === '#get') { // the parts above it are still finding their si
   const stay = new ResizeObserver(answer), stop = () => stay.disconnect(); stay.observe(document.body); setTimeout(stop, 4000);
   for (const type of ['wheel', 'touchstart', 'pointerdown', 'keydown']) addEventListener(type, stop, { once: true, passive: true });
 }
+// Parts can still grow while the page scrolls down to it, so it is put right at the end.
+for (const link of document.querySelectorAll('a[href="#get"]')) link.addEventListener('click', () => addEventListener('scrollend', () => { if (Math.abs($('get').getBoundingClientRect().top) < 200) answer(); }, { once: true }));
 const why = () => { $('warn').open = true; $('warn').scrollIntoView({ block: 'center' }); };
 for (const link of document.querySelectorAll('a[href="#warn"]')) link.addEventListener('click', event => { event.preventDefault(); why(); });
 if (location.hash === '#warn') addEventListener('load', why);
