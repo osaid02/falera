@@ -77,6 +77,9 @@ kbd { display: grid; place-items: center; min-width: 38px; height: 34px; padding
 .games span { position: absolute; right: calc(100% + 11px); top: 50%; translate: 0 -50%; white-space: nowrap; font-size: 15px; font-weight: 650; text-shadow: 0 1px 8px #000; opacity: 0; transition: opacity .2s; }
 .games button[aria-pressed=true] span, .games button:hover span { opacity: 1; }
 .player { position: relative; z-index: 3; grid-column: 1 / -1; display: flex; align-items: center; gap: 22px; }
+.ask { position: absolute; right: 0; bottom: calc(100% + 6px); padding: 5px 12px; border-radius: 99px; background: #0c0d14cc; color: #fff; font-size: .82rem; font-weight: 600; pointer-events: none; }
+.clipped .hero, .clipped .story { display: none; }
+.clipped .guide { padding-top: max(96px, 7vw); } /* clear of the menu, now that it is the top of the page */
 .film { --p: 0; position: relative; flex: 1; height: 44px; }
 .film input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; }
 .film:focus-within { outline: 2px solid #fff; outline-offset: 6px; border-radius: 8px; }
@@ -102,7 +105,7 @@ kbd { display: grid; place-items: center; min-width: 38px; height: 34px; padding
 .lines p { grid-area: 1 / 1; align-self: end; justify-self: center; font: 800 clamp(36px, 6.2vw, 96px)/1.04 var(--face); letter-spacing: -.05em; max-width: 13em; opacity: 0; text-wrap: balance; text-shadow: 0 4px 40px #000a; }
 .lines p:nth-child(3) { color: var(--red); }
 .big { justify-content: center; margin-top: 26px; letter-spacing: 0; text-shadow: none; }
-.big kbd { min-width: 84px; height: 66px; border-radius: 15px; font: 800 25px var(--face); background: linear-gradient(#ff7a69, #ff544d); color: #230909; box-shadow: 0 7px 0 #8e2a25, 0 18px 40px #0009; }
+.big kbd { min-width: 84px; padding: 0 26px; height: 66px; border-radius: 15px; font: 800 25px var(--face); background: linear-gradient(#ff7a69, #ff544d); color: #230909; box-shadow: 0 7px 0 #8e2a25, 0 18px 40px #0009; }
 .big.down kbd { transform: translateY(6px); box-shadow: 0 1px 0 #8e2a25; }
 .toast, .saved { display: flex; align-items: center; gap: 14px; padding: 14px 24px 14px 16px; border-radius: 14px; background: #14151ef5; box-shadow: 0 14px 44px #0009; font-size: 14px; line-height: 1.4; color: var(--soft); }
 .toast i, .saved i { font-style: normal; }
@@ -315,6 +318,7 @@ footer p { font-size: 14px; color: #93939f; }
   .tip { padding-left: 16px; }
   .player { gap: 12px; }
   .circle { width: 42px; height: 42px; }
+  .ask { right: 0; left: 0; bottom: 50%; width: max-content; margin: auto; transform: translateY(50%); } /* on the film strip */
   .sound { right: 10px; top: 10px; }
   .stack article { padding: 26px 18px 18px; border-radius: 24px; }
   .moods button { padding: 8px 13px; font-size: 15px; }
@@ -386,8 +390,8 @@ footer p { font-size: 14px; color: #93939f; }
 .soon-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 22px; margin-top: 40px; }
 .soon article { display: flex; flex-direction: column; justify-content: space-between; gap: 30px; padding: clamp(24px, 3vw, 46px); border-radius: 30px; background: #1c1d38; overflow: hidden; }
 #lighter { background: #14293a; }
-.soon h3 { font: 800 clamp(27px, 2.7vw, 42px)/1.1 var(--face); letter-spacing: -.04em; margin: 16px 0 14px; text-wrap: balance; }
-.soon p { color: #cfcfe0; max-width: 30em; } .yet { display: inline-block; padding: 5px 13px 6px; border-radius: 20px; background: #ffffff1f; font-size: 14px; font-weight: 650; }
+.soon h3 { font: 800 clamp(27px, 2.7vw, 42px)/1.1 var(--face); letter-spacing: -.04em; margin: 0 0 14px; text-wrap: balance; }
+.soon p { color: #cfcfe0; max-width: 30em; }
 .move { position: relative; display: grid; grid-template-columns: minmax(90px, .52fr) minmax(0, 1fr); gap: clamp(20px, 4vw, 60px); align-items: center; }
 #folder { position: relative; z-index: 1; font-weight: 650; transition: transform .2s; } #folder:hover { transform: translateY(-4px); } #folder svg { width: 100%; height: auto; stroke: none; filter: drop-shadow(0 16px 24px #0006); } #folder span { display: block; margin-top: 10px; }
 .rear { fill: #d99a2b; } .lid { fill: #ffc24d; transform-origin: 50% 100%; transition: transform .5s cubic-bezier(.2, 1.4, .4, 1); } .in .lid { transform: skewX(-9deg) scaleY(.86); }

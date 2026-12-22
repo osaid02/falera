@@ -26,6 +26,31 @@ const watchView = (element, amount, seen) => new IntersectionObserver(list => se
 const fx = { key: () => sound('key', .3), hush: () => sound('hush', .28), save: () => sound('saved', .16) };
 
 const root = document.documentElement, game = $('game'), clip = $('clip'), rewind = $('rewind');
+// Big screens get sharp games: 2560 x 1440 at the top, because that picture is wider than the screen, and 1920 x 1080 below.
+// Phones and people who save data get the 1280 x 720 files. A big screen on a slow connection starts with those too, and changes
+// to the sharp ones as soon as they have arrived. A PC that can't keep up goes back to the small ones.
+const large = Math.max(innerWidth, innerHeight) * devicePixelRatio >= 1300 && Math.min(innerWidth, innerHeight) >= 600 && !navigator.connection?.saveData;
+const wide = large ? 2560 : 1280, high = wide * 9 / 16, arrived = {};
+let sharp = large && !(navigator.connection?.downlink < 8), weak = false, coming = new Promise(done => setTimeout(done, 1500));
+function movieOf(kind, id) {
+  const name = kind + '-' + id, small = `media/${name}.mp4`, best = `media/${name}-hd.mp4`;
+  if (!large || weak || sharp) return sharp ? best : small;
+  if (arrived[name]) return arrived[name];
+  if (arrived[name] === undefined) {
+    arrived[name] = '';
+    coming = coming.then(() => fetch(best)).then(answer => answer.ok ? answer.blob() : Promise.reject()).then(file => {
+      arrived[name] = URL.createObjectURL(file);
+      const video = { hero: game, game: clip, rewind }[kind];
+      if (weak || (kind === 'hero' ? playing.id : video.dataset.game) !== id) return;
+      const time = video.currentTime, going = !video.paused;
+      video.src = arrived[name]; video.currentTime = time;
+      if (kind === 'hero') stage(); else if (kind === 'game' && going) play();
+    }).catch(() => {});
+  }
+  return small;
+}
+for (const name of ['back', 'wipe', 'ship']) { $(name).width = wide; $(name).height = high; }
+game.src = movieOf('hero', 'canyon');
 /* Five games to pick from. They share one flight and one set of sounds, so the editor below fits all of them. */
 const games = [['canyon', 'Canyon Run'], ['frost', 'Frostline'], ['moss', 'Greenwake'], ['rose', 'Salt Flats'], ['night', 'Low Orbit']].map(([id, name]) => ({ id, name, still: `media/still-${id}.jpg` }));
 let playing = games[0], turning = !calm; // turning: the games take turns until the visitor does something
@@ -46,7 +71,7 @@ function pickGame(one, from = game.currentTime) {
   if (one === playing) return;
   playing = one; named();
   wipe.drawImage($('back'), 0, 0); $('wipe').getAnimations().forEach(x => x.cancel()); $('wipe').style.clipPath = 'none';
-  game.src = `media/hero-${one.id}.mp4`; game.currentTime = from; stage();
+  game.src = movieOf('hero', one.id); game.currentTime = from; stage();
   game.onseeked = game.onloadeddata = () => {
     if (game.readyState < 2) return;
     game.onseeked = game.onloadeddata = null; paint(true);
@@ -58,7 +83,7 @@ function pickGame(one, from = game.currentTime) {
 function follow() {
   if (clip.dataset.game === playing.id) return;
   clip.dataset.game = rewind.dataset.game = playing.id;
-  clip.poster = rewind.poster = playing.still; clip.src = `media/game-${playing.id}.mp4`; rewind.src = `media/rewind-${playing.id}.mp4`;
+  clip.poster = rewind.poster = playing.still; clip.src = movieOf('game', playing.id); rewind.src = movieOf('rewind', playing.id);
   $('trim').style.backgroundImage = `url(media/strip-${playing.id}.jpg)`; $('shrunk').style.backgroundImage = `url(${playing.still})`;
   reel.load(`media/reel-${playing.id}.jpg`);
 }
@@ -66,11 +91,14 @@ function follow() {
 const ship = (() => {
   const canvas = $('ship'), gl = canvas.getContext('webgl', { premultipliedAlpha: true }); if (!gl) return () => {};
   const program = gl.createProgram();
-  for (const [type, code] of [[gl.VERTEX_SHADER, 'attribute vec2 a;varying vec2 v;void main(){v=a*.5+.5;gl_Position=vec4(a,0,1);}'], [gl.FRAGMENT_SHADER, 'precision highp float;varying vec2 v;uniform sampler2D t;void main(){float y=(1.-v.y)*.5,m=0.;for(int i=0;i<9;i++)m+=texture2D(t,vec2(v.x,.5+y)+vec2(mod(float(i),3.)-1.,floor(float(i)/3.)-1.)*vec2(.0009,.0008)).r;m=smoothstep(.42,.95,m/9.);gl_FragColor=vec4(texture2D(t,vec2(v.x,y)).rgb*m,m);}']]) { const part = gl.createShader(type); gl.shaderSource(part, code); gl.compileShader(part); gl.attachShader(program, part); }
+  for (const [type, code] of [[gl.VERTEX_SHADER, 'attribute vec2 a;varying vec2 v;void main(){v=a*.5+.5;gl_Position=vec4(a,0,1);}'], [gl.FRAGMENT_SHADER, 'precision highp float;varying vec2 v;uniform sampler2D t;uniform vec3 k;uniform vec2 near;void main(){float y=1.-v.y,m=0.;for(int i=0;i<9;i++)m+=texture2D(t,vec2(v.x*k.y,k.x+y*k.z)+vec2(mod(float(i),3.)-1.,floor(float(i)/3.)-1.)*near).r;m=smoothstep(.42,.95,m/9.);gl_FragColor=vec4(texture2D(t,vec2(v.x,y*k.x)).rgb*m,m);}']]) { const part = gl.createShader(type); gl.shaderSource(part, code); gl.compileShader(part); gl.attachShader(program, part); }
   gl.linkProgram(program); gl.useProgram(program);
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
   gl.enableVertexAttribArray(0); gl.vertexAttribPointer(gl.getAttribLocation(program, 'a'), 2, gl.FLOAT, false, 0, 0); smoothTexture(gl);
-  return () => { try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, game); gl.drawArrays(gl.TRIANGLES, 0, 3); } catch { canvas.hidden = true; } }; // a page opened from a folder may not read its own video
+  const k = gl.getUniformLocation(program, 'k'), near = gl.getUniformLocation(program, 'near');
+  return () => { try {
+    // The ship's shape is under the picture: as large as it in the small files, half as large in the sharp ones.
+    if (game.videoWidth > 2000) { gl.uniform3f(k, 2 / 3, .5, 1 / 3); gl.uniform2f(near, .0004, .00045); } else { gl.uniform3f(k, .5, 1, .5); gl.uniform2f(near, .0009, .0008); } gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, game); gl.drawArrays(gl.TRIANGLES, 0, 3); } catch { canvas.hidden = true; } }; // a page opened from a folder may not read its own video
 })();
 function smoothTexture(gl) {
   gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
@@ -79,15 +107,20 @@ function smoothTexture(gl) {
 let painted = -1;
 function paint(always) {
   if (game.readyState < 2 || game.seeking && !always || !always && game.currentTime === painted) return;
-  painted = game.currentTime; back.drawImage(game, 0, 0, 1280, 720, 0, 0, 1280, 720); ship();
+  painted = game.currentTime; back.drawImage(game, 0, 0, game.videoWidth, game.videoWidth * 9 / 16, 0, 0, wide, high); ship();
 }
 
 /* The game at the top */
 const film = $('film'), seek = $('seek');
-let running = !calm, onStage = true, heroLoud = false;
+// Sound is on from the start. Most browsers only allow that after the first click or key, so until then the page asks for one.
+let running = !calm, onStage = true, heroLoud = true, blocked = false;
 if (calm) { game.autoplay = false; game.pause(); }
 function stage() {
-  if (running && onStage && !document.hidden) game.play().catch(() => {}); else game.pause();
+  if (running && onStage && !document.hidden) {
+    const loudly = heroLoud && !blocked; if (loudly && game.muted) swell(); game.muted = !loudly;
+    game.play().catch(error => { if (error.name === 'NotAllowedError' && !blocked) { blocked = true; stage(); } });
+  } else game.pause();
+  hearing();
   icon($('toggle'), running ? 'pause' : 'play');
   $('toggle').setAttribute('aria-label', running ? 'Pause the game' : 'Play the game');
 }
@@ -96,16 +129,41 @@ watchView(document.querySelector('.hero'), .25, seen => { onStage = seen; stage(
 seek.oninput = () => { turning = false; game.currentTime = seek.value; };
 game.onended = () => { if (turning && scrollY < 40) { pickGame(games[(games.indexOf(playing) + 1) % games.length], 0); if (!root.classList.contains('locked')) follow(); return; } game.currentTime = 0; stage(); };
 game.addEventListener('loadeddata', () => paint(true));
+// After a jump the browser can say it is done before the new picture is there. This draws it again once it really shows.
+game.addEventListener('seeked', () => { if (game.requestVideoFrameCallback) game.requestVideoFrameCallback(() => paint(true)); setTimeout(() => paint(true), 250); });
 // The picture and the ship move a little against each other, like things at different distances.
 if (!calm) document.querySelector('.hero').addEventListener('pointermove', event => {
   if (event.pointerType === 'touch') return;
   root.style.setProperty('--mx', (.5 - event.clientX / innerWidth).toFixed(3)); root.style.setProperty('--my', (.5 - event.clientY / innerHeight).toFixed(3));
 });
-$('hero-sound').onclick = () => {
-  heroLoud = !heroLoud; game.muted = !heroLoud;
-  icon($('hero-sound'), heroLoud ? 'on' : 'off');
-  $('hero-sound').setAttribute('aria-label', heroLoud ? 'Turn the game’s sound off' : 'Turn the game’s sound on');
-};
+function hearing() {
+  const on = heroLoud && !blocked;
+  icon($('hero-sound'), on ? 'on' : 'off'); $('ask').hidden = !blocked || !running;
+  $('hero-sound').setAttribute('aria-label', on ? 'Turn the game’s sound off' : 'Turn the game’s sound on');
+}
+// The sharp file is large. When it doesn't arrive in time, or the PC skips many of its pictures, the small one takes over.
+let late, seenAll = 0, seenLost = 0, slowly = 0;
+function lighter(now) {
+  if (!sharp) return;
+  sharp = false; weak = now; const time = game.currentTime; game.src = movieOf('hero', playing.id); game.currentTime = time; stage();
+}
+game.addEventListener('waiting', () => { clearTimeout(late); late = setTimeout(() => { if (running && onStage && !document.hidden && game.readyState < 3) lighter(false); }, 2500); });
+game.addEventListener('playing', () => clearTimeout(late));
+if (large) setInterval(() => {
+  const all = game.getVideoPlaybackQuality?.(); if (!all || game.paused || document.hidden || weak || game.videoWidth < 2000) return;
+  const shown = all.totalVideoFrames - seenAll, lost = all.droppedVideoFrames - seenLost; seenAll = all.totalVideoFrames; seenLost = all.droppedVideoFrames;
+  slowly = shown > 30 && lost / shown > .35 ? slowly + 1 : 0;
+  if (slowly > 1) { sharp = true; lighter(true); }
+}, 2000);
+function swell() { // not all at once
+  const start = performance.now(); game.volume = 0;
+  const up = () => { const now = clamp((performance.now() - start) / 700); game.volume = now; if (now < 1) requestAnimationFrame(up); };
+  up();
+}
+$('hero-sound').onclick = () => { if (blocked) blocked = false; else heroLoud = !heroLoud; if (running) stage(); else hearing(); };
+if (matchMedia('(pointer: coarse)').matches) $('ask').textContent = 'Tap anywhere for sound';
+const firstTouch = event => { if (blocked && event.isTrusted && !['Escape', 'Tab'].includes(event.key) && !event.target.closest?.('#hero-sound')) { blocked = false; stage(); } };
+addEventListener('pointerup', firstTouch, true); addEventListener('keydown', firstTouch, true);
 
 /* The story: scrolling plays the moment, stops it, then winds it back */
 const story = $('story'), frame = $('frame'), lines = [...$('lines').children], keys = document.querySelector('.big');
@@ -146,6 +204,7 @@ vec3 c=texture(t,vec2((mod(i,4.)+u.x)/4.,(floor(i/4.)+1.-u.y)/4.)).rgb;c*=mix(.2
   };
 })();
 function tell() {
+  if (!story.offsetHeight) return; // put away after a clip
   const top = story.getBoundingClientRect().top, room = story.offsetHeight - innerHeight;
   if (top > innerHeight || top < -story.offsetHeight) return;
   const x = clamp(-top / room);
@@ -419,16 +478,17 @@ let flying = false, hide;
 function save() {
   if (flying) return;
   flying = true; turning = false; follow(); movie.pause();
-  const hero = scrollY < innerHeight * .6, shot = document.createElement('canvas');
+  const hero = !root.classList.contains('clipped') && scrollY < innerHeight * .6, shot = document.createElement('canvas');
   shot.width = 1280; shot.height = 720;
   let picture;
   try { shot.getContext('2d').drawImage(hero ? $('back') : clip, 0, 0, 1280, 720); picture = shot.toDataURL('image/jpeg', .7); } catch { picture = playing.still; } // a page opened from a folder may not copy the picture
-  note('You pressed Alt + F8', picture); keepClip(playing, '8 s', picture);
+  note('You kept the last 8 seconds', picture); keepClip(playing, '8 s', picture);
   setTimeout(fx.key); setTimeout(fx.save, 160);
   $('press').classList.add('down'); setTimeout(() => $('press').classList.remove('down'), 160);
   $('toast').hidden = false; clearTimeout(hide); hide = setTimeout(() => { $('toast').hidden = true; }, 2600);
   const land = () => {
-    root.classList.add('cut');
+    // The game and the story are over once there is a clip, so there is nothing to scroll back up to. The logo brings them back.
+    root.classList.add('cut', 'clipped');
     const r = (innerWidth > 900 ? demo : $('guide')).getBoundingClientRect();
     scrollTo(0, scrollY + r.top - (innerWidth > 900 ? Math.max(10, (innerHeight - r.height) / 2) : 0));
     requestAnimationFrame(() => root.classList.remove('cut'));
@@ -472,6 +532,10 @@ const wander = event => { if (!event.target.closest('header, .hero')) unlock(); 
 const moved = () => { if (scrollY > 2) unlock(); }; // a reload part way down, or the browser's own search
 const fits = () => { if (button.getBoundingClientRect().bottom > innerHeight - 8) unlock(); };
 const watched = [['wheel', wheel], ['touchmove', nudge], ['keydown', down], ['click', leave], ['focusin', wander], ['scroll', moved], ['resize', fits]];
+for (const home of document.querySelectorAll('a[href="#top"]')) home.addEventListener('click', event => {
+  if (!root.classList.contains('clipped')) return;
+  event.preventDefault(); root.classList.add('cut'); root.classList.remove('clipped'); scrollTo(0, 0); requestAnimationFrame(() => root.classList.remove('cut'));
+});
 function unlock() {
   if (!root.classList.contains('locked')) return;
   root.classList.remove('locked'); $('first').classList.remove('on'); follow();
@@ -632,7 +696,7 @@ const live = [...document.querySelectorAll('video[data-live]')];
 for (const one of live) new IntersectionObserver(list => {
   one.dataset.on = list.at(-1).isIntersecting ? 1 : '';
   if (calm) return;
-  if (one.dataset.on && !document.hidden) { if (!one.getAttribute('src')) one.src = one.dataset.live; one.play().catch(() => {}); } else one.pause();
+  if (one.dataset.on && !document.hidden) { if (!one.getAttribute('src')) one.src = sharp && 'sharp' in one.dataset ? one.dataset.live.replace('.mp4', '-hd.mp4') : one.dataset.live; one.play().catch(() => {}); } else one.pause();
 }, { rootMargin: '15%' }).observe(one);
 document.addEventListener('visibilitychange', () => { for (const one of live) if (document.hidden) one.pause(); else if (one.dataset.on && !calm) one.play().catch(() => {}); });
 

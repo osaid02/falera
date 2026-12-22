@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#09090d">
 <title>Falera: game replays and clips for Windows</title>
-<meta name="description" content="Falera keeps the last moments of your game. Press one key after the play, trim it, and mute the noise. Try it on this page.">
+<meta name="description" content="Falera keeps the last moments of your game. Press one button after the play, trim it, and mute the noise. Try it on this page.">
 <link rel="icon" href="media/logo.png">
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 <meta property="og:title" content="Play first. Clip later.">
 <meta property="og:description" content="Falera keeps the last moments of your game. Try it on the page.">
 <meta property="og:image" content="https://osaid02.github.io/falera/media/share.jpg">
@@ -16,8 +16,8 @@
 <meta property="og:site_name" content="Falera">
 <link rel="canonical" href="https://osaid02.github.io/falera/">
 <meta name="twitter:card" content="summary_large_image">
-<script src="sounds.js?v=3" defer></script>
-<script src="script.js?v=3" defer></script>
+<script src="sounds.js?v=4" defer></script>
+<script src="script.js?v=4" defer></script>
 </head>
 <body>
 <svg class="symbols" aria-hidden="true">
@@ -40,12 +40,12 @@
 <i class="line" id="line" aria-hidden="true"></i>
 <main id="top">
 <section class="hero" aria-labelledby="headline">
-  <div class="scene"><video id="game" src="media/hero-canyon.mp4" autoplay muted playsinline aria-label="A ship chasing drones"></video><canvas id="back" width="1280" height="720"></canvas><canvas id="wipe" width="1280" height="720"></canvas></div>
+  <div class="scene"><video id="game" autoplay muted playsinline aria-label="A ship chasing drones"></video><canvas id="back" width="1280" height="720"></canvas><canvas id="wipe" width="1280" height="720"></canvas></div>
   <canvas id="ship" width="1280" height="720" aria-hidden="true"></canvas>
   <div class="shell hero-grid">
     <div class="intro">
       <h1 id="headline">Play first.<br><span>Clip later.</span></h1>
-      <p>Falera keeps the last moments of your game. Something good just happened? Press one key and it’s yours.</p>
+      <p>Falera keeps the last moments of your game. Something good just happened? Press one button and it’s yours.</p>
       <div class="actions">
         <button class="primary" id="press">Clip this game <span class="keys"><kbd>Alt</kbd><kbd>F8</kbd></span></button>
         <a class="watch" href="#video"><span><svg><use href="#i-play"/></svg></span>Watch the video</a>
@@ -58,6 +58,7 @@
       <button class="circle" id="toggle" aria-label="Pause the game"><svg><use href="#i-pause"/></svg></button>
       <div class="film" id="film"><div class="strip" id="strip"></div><div class="needle"></div><input id="seek" type="range" min="0" max="8.1" step=".01" value="0" aria-label="Move through the game"></div>
       <button class="circle" id="hero-sound" aria-label="Turn the game’s sound on"><svg><use href="#i-off"/></svg></button>
+      <span class="ask" id="ask" hidden>Click anywhere for sound</span>
     </div>
   </div>
 </section>
@@ -77,7 +78,7 @@
       <p>You pull off the play of your life.</p>
       <p>And nobody was recording.</p>
       <p>Falera was.</p>
-      <p>One key, and you keep it.<span class="keys big" aria-hidden="true"><kbd>Alt</kbd><kbd>F8</kbd></span></p>
+      <p>One button, and you keep it.<span class="keys big" aria-hidden="true"><kbd>Your button</kbd></span></p>
     </div>
   </div>
 </section>
@@ -120,17 +121,17 @@
 </section>
 
 <section class="cinema" id="video">
-  <h2 class="shell">The whole thing in 30 seconds.</h2>
+  <h2 class="shell">The whole thing in 40 seconds.</h2>
   <canvas class="glow" id="movie-glow" width="32" height="18" aria-hidden="true"></canvas>
   <div class="screen" id="screen">
-    <video id="movie" preload="none" playsinline poster="media/film.jpg" src="media/falera.mp4" aria-label="Falera in 30 seconds"></video>
+    <video id="movie" preload="none" playsinline poster="media/film.jpg" src="media/falera.mp4" aria-label="Falera in 40 seconds"></video>
     <button id="movie-play"><span><svg><use href="#i-play"/></svg></span>Play with sound</button>
   </div>
 </section>
 
 <section class="stack shell" aria-label="What Falera does">
   <article>
-    <div><h2>Set it once. Forget it’s there.</h2><p>Choose how much to keep, from 15 seconds to 5 minutes. Falera holds it in memory and writes a file only when you press the key.</p><p>Want the whole match? Press Record. Replay keeps working while it runs.</p></div>
+    <div><h2>Set it once. Forget it’s there.</h2><p>Choose how much to keep, any length from 15 seconds to 5 minutes, and which button saves it. Falera holds it in memory and writes a file only when you press.</p><p>Want the whole match? Press Record. Replay keeps working while it runs.</p></div>
     <div class="live" id="live">
       <div class="dial" id="dial"><canvas id="ticks" width="520" height="520" aria-hidden="true"></canvas><button id="dial-save"><b id="dial-time">1:00</b><span>Save replay</span></button></div>
       <div class="set">
@@ -163,7 +164,7 @@
   <article>
     <div><h2>Too far away? Zoom in.</h2><p>Go up to 4× closer and drag to look around. The small picture shows the part you keep.</p>
       <div class="zoomer"><b id="zoom-text">1×</b><input type="range" id="zoom" min="1" max="4" step=".05" value="1" aria-label="Zoom"><button id="zoom-reset">Reset</button></div></div>
-    <div class="look" id="look"><video id="zoomed" data-live="media/game-moss.mp4" poster="media/still-moss.jpg" muted loop playsinline preload="none" aria-label="A race through a green canyon"></video><div class="map"><canvas id="map" width="192" height="108"></canvas><i id="map-box"></i></div></div>
+    <div class="look" id="look"><video id="zoomed" data-live="media/game-moss.mp4" data-sharp poster="media/still-moss.jpg" muted loop playsinline preload="none" aria-label="A race through a green canyon"></video><div class="map"><canvas id="map" width="192" height="108"></canvas><i id="map-box"></i></div></div>
   </article>
   <article class="wide">
     <div><h2>Every clip, already sorted.</h2><p>Clips are named after the game and grouped by day. Search them, rename them, or copy one and paste it in a chat.</p></div>
@@ -172,14 +173,14 @@
 </section>
 
 <section class="soon shell" id="soon">
-  <h2>What I’m building next.</h2>
+  <h2>New in Falera.</h2>
   <div class="soon-grid">
     <article id="bring">
-      <div><span class="yet">Not in the app yet</span><h3>Bring your old clips.</h3><p>Coming from ShadowPlay or another recorder? Choose the folder, and your old clips join your Falera library, ready to edit.</p></div>
+      <div><h3>Bring your old clips.</h3><p>Coming from ShadowPlay or another recorder? Choose the folder, and your old clips join your Falera library, ready to edit.</p></div>
       <div class="move"><button id="folder" aria-label="Pour the old clips in again"><svg viewBox="0 0 120 96" aria-hidden="true"><path class="rear" d="M6 14q0-8 8-8h28l12 12h52q8 0 8 8v56q0 8-8 8H14q-8 0-8-8z"/><path class="lid" d="M6 38q0-8 8-8h92q8 0 8 8v44q0 8-8 8H14q-8 0-8-8z"/></svg><span>Old clips</span></button><div class="pour" id="pour" aria-hidden="true"></div></div>
     </article>
     <article id="lighter">
-      <div><span class="yet">Not in the app yet</span><h3>Smaller files, better picture.</h3><p>Falera already makes clips fit a size. I’m working on making them look better when it does.</p></div>
+      <div><h3>Smaller files, better picture.</h3><p>Save a clip smaller and it still looks like your game. Falera shows how sharp it will be before you save it.</p></div>
       <div class="squeeze" aria-hidden="true"><i></i><img src="media/still-rose.jpg" alt="" loading="lazy"></div>
     </article>
   </div>
@@ -220,7 +221,7 @@
   <h2>Questions</h2>
   <div>
     <details id="get"><summary>Where can I get it?</summary><p>There’s no download yet. I’m still building it. If you want to know more, <a href="#contact">message me on Discord</a>.</p></details>
-    <details><summary>What do I need?</summary><p>A Windows PC with an NVIDIA graphics card that can record video. Falera uses the card for recording, so OBS doesn’t have to be open.</p></details>
+    <details><summary>What do I need?</summary><p>A Windows 10 or 11 PC with an NVIDIA or Intel graphics card that can record video. AMD should work too, but nobody has tried it yet. Two cards? You pick which one records.</p></details>
     <details><summary>Do my clips go online?</summary><p>No. Recording and editing happen on your PC, and clips stay in a folder you choose.</p></details>
     <details><summary>Does it record all the time?</summary><p>Only while Replay is on. It holds your screen and sound in memory, and older moments are dropped as new ones come in.</p></details>
     <details><summary>Which sounds can I mute?</summary><p>The game, your microphone, Discord, Spotify and Chrome are each recorded on their own row. Mute a whole row, or just a few seconds of it.</p></details>
