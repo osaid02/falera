@@ -6,7 +6,7 @@ These terms cover the Falera app and its website: the code, design, logo, pictur
 You can:
 - Use Falera for free, on as many of your PCs as you like.
 - Do what you want with the clips and recordings you make. They're yours.
-- Send people the link to the website: https://osaid02.github.io/falera/
+- Send people the link to the website: https://falera.online/
 
 You can't, unless I say yes first:
 - Copy or change Falera or its website, or use parts of them in something else.
