@@ -797,3 +797,6 @@ figure:has(.waiting) + figure .pane canvas { opacity: 0; }
 /* Only the game is there while time stands still. The editor comes after it */
 .frozen .editor::before, .frozen .tip, .frozen .bar, .frozen .rows, .frozen .head, .frozen .side, .frozen .sound, .frozen .says, .frozen .dock, .frozen .preview::after, .frozen .preview::before { opacity: 0 !important; animation: none !important; }
 .dock { transition: opacity .4s; }
+/* No graphics card at work (start.js decides): nothing that the processor has to blend for every picture */
+.soft *, .soft *::before, .soft *::after { filter: none !important; mix-blend-mode: normal !important; text-shadow: none !important; will-change: auto !important; }
+.soft *:not(.blur) { backdrop-filter: none !important; }

@@ -36,7 +36,7 @@ const root = document.documentElement, game = $('game'), clip = $('clip'), rewin
 // Big screens get sharp games: 2560 x 1440 at the top, because that picture is wider than the screen, and 1920 x 1080 below.
 // Phones and people who save data get the 1280 x 720 files. A big screen on a slow connection starts with those too, and changes
 // to the sharp ones as soon as they have arrived. A PC that can't keep up goes back to the small ones.
-const large = Math.max(innerWidth, innerHeight) * devicePixelRatio >= 1300 && Math.min(innerWidth, innerHeight) >= 600 && !navigator.connection?.saveData;
+const large = !document.documentElement.classList.contains('soft') && Math.max(innerWidth, innerHeight) * devicePixelRatio >= 1300 && Math.min(innerWidth, innerHeight) >= 600 && !navigator.connection?.saveData;
 const wide = large ? 2560 : 1280, high = wide * 9 / 16, arrived = {};
 let sharp = large && !(navigator.connection?.downlink < 8), weak = false, coming = new Promise(done => setTimeout(done, 1500));
 function movieOf(kind, id) {

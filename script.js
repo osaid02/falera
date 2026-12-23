@@ -114,9 +114,13 @@ const pilot = { on: false, x: 0, y: 0, fire: false, boost: false }; let handAt =
 // How many points the picture has. A slow graphics card gets fewer, and in the end no reflections, so the game stays smooth.
 const card = world.card?.() || '', levelsOf = [1, .86, .74, .62, .52], began = performance.now(); let level = touch ? 3 : /intel|uhd|iris|vega|radeon\(tm\) graphics/i.test(card) ? 2 : 0, seenPictures = 0, seenTime = 0;
 const pixels = (w, h) => { const most = touch ? 1.6e6 : 3.4e6, dots = Math.min(devicePixelRatio || 1, 2) * levelsOf[level]; return Math.min(dots, Math.sqrt(most / Math.max(1, w * h))); };
+let tooSlow = 0; if (root.classList.contains('lite')) level = Math.max(level, 1);
 function pace(gone) {
   if (gone > .2 || performance.now() - began < 2500) return; seenPictures++; seenTime += gone; if (seenTime < 1.3) return;
-  const rate = seenPictures / seenTime; seenPictures = seenTime = 0; if (rate > 50 || level === levelsOf.length - 1 && !world.options.mirror) return;
+  const rate = seenPictures / seenTime; seenPictures = seenTime = 0; if (rate < 40) root.classList.add('lite');
+  // Nothing left to make lighter and still very slow: from now on the films instead of the live game. Only at the top, so nobody loses a clip
+  if (rate < 18 && level === levelsOf.length - 1 && !document.hidden && ++tooSlow > 2) { try { sessionStorage.setItem('falera-film', 1); if (scrollY < 40 && !root.classList.contains('clipped')) return location.reload(); } catch { } }
+  if (rate > 50 || level === levelsOf.length - 1 && !world.options.mirror) return;
   if (level < levelsOf.length - 1) level++; else if (world.options.shade) world.options.shade = false; else world.options.mirror = false;
 }
 // A graphics card with nothing to draw falls asleep, and an Intel one needs up to a second to wake up: the page froze when the game came back (measured on 2026-12-23). A tiny picture twice a second keeps it awake.
