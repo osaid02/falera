@@ -96,7 +96,45 @@ function follow() {
 }
 // The game is drawn twice: once behind the headline, and the ship on its own in front of it. The film has the ship's shape in its lower half.
 const ship = (() => {
+  if (root.classList.contains('soft')) {
+    // The lower half of each small film holds a white ship on black. All five ships
+    // fit in this padded area. Blend just that area without uploading video to software WebGL.
+    const pen = $('ship').getContext('2d', { willReadFrequently: true });
+    const x = 192, y = 240, w = 896, h = 480, stride = w * 4;
+    // Same soft edge as the shader below, using the sum of nine neighbouring pixels.
+    const alpha = new Uint8ClampedArray(9 * 255 + 1);
+    for (let i = 0; i < alpha.length; i++) {
+      const t = clamp((i / (9 * 255) - .42) / .53);
+      alpha[i] = 255 * t * t * (3 - 2 * t);
+    }
+    return () => {
+      if (pen.canvas.hidden) return;
+      try {
+        pen.drawImage(game, x, y + high, w, h, x, y, w, h);
+        const mask = pen.getImageData(x, y, w, h), data = mask.data;
+        for (let row = 0; row < data.length; row += stride) {
+          const end = row + stride - 4;
+          data[row + 3] = data[end + 3] = 0;
+          let a = Math.max(0, row - stride) + 4, b = Math.min(row + stride, data.length - stride) + 4;
+          for (let i = row + 4; i < end; i += 4, a += 4, b += 4) {
+            data[i + 3] = alpha[data[a - 4] + data[a] + data[a + 4] +
+              data[i - 4] + data[i] + data[i + 4] + data[b - 4] + data[b] + data[b + 4]];
+          }
+        }
+        pen.putImageData(mask, x, y);
+        pen.globalCompositeOperation = 'source-in';
+        pen.drawImage(game, x, y, w, h, x, y, w, h);
+        pen.globalCompositeOperation = 'source-over';
+      } catch { pen.canvas.hidden = true; } // A page opened from a folder may not read its own video.
+    };
+  }
   const canvas = $('ship'), gl = canvas.getContext('webgl', { premultipliedAlpha: true }); if (!gl) return () => {};
+  // Across all five 1280 × 720 game loops the ship stays in this area, with room for its soft edge.
+  // Skip the transparent pixels around it, especially when WebGL runs on the CPU.
+  if (wide === 1280) {
+    gl.enable(gl.SCISSOR_TEST);
+    gl.scissor(192, 0, 896, 480);
+  }
   const program = gl.createProgram();
   for (const [type, code] of [[gl.VERTEX_SHADER, 'attribute vec2 a;varying vec2 v;void main(){v=a*.5+.5;gl_Position=vec4(a,0,1);}'], [gl.FRAGMENT_SHADER, 'precision highp float;varying vec2 v;uniform sampler2D t;uniform vec3 k;uniform vec2 near;void main(){float y=1.-v.y,m=0.;for(int i=0;i<9;i++)m+=texture2D(t,vec2(v.x*k.y,k.x+y*k.z)+vec2(mod(float(i),3.)-1.,floor(float(i)/3.)-1.)*near).r;m=smoothstep(.42,.95,m/9.);gl_FragColor=vec4(texture2D(t,vec2(v.x,y*k.x)).rgb*m,m);}']]) { const part = gl.createShader(type); gl.shaderSource(part, code); gl.compileShader(part); gl.attachShader(program, part); }
   gl.linkProgram(program); gl.useProgram(program);
@@ -136,8 +174,16 @@ watchView(document.querySelector('.hero'), .25, seen => { onStage = seen; stage(
 seek.oninput = () => { turning = false; game.currentTime = seek.value; };
 game.onended = () => { if (turning && scrollY < 40) { pickGame(games[(games.indexOf(playing) + 1) % games.length], 0); if (!root.classList.contains('locked')) follow(); return; } game.currentTime = 0; stage(); };
 game.addEventListener('loadeddata', () => paint(true));
+// A 30 fps film has one new picture for every two or more screen refreshes.
+if (game.requestVideoFrameCallback) {
+  const nextPicture = () => {
+    if (onStage && !document.hidden) paint();
+    game.requestVideoFrameCallback(nextPicture);
+  };
+  game.requestVideoFrameCallback(nextPicture);
+}
 // After a jump the browser can say it is done before the new picture is there. This draws it again once it really shows.
-game.addEventListener('seeked', () => { if (game.requestVideoFrameCallback) game.requestVideoFrameCallback(() => paint(true)); setTimeout(() => paint(true), 250); });
+game.addEventListener('seeked', () => { if (game.paused || !game.requestVideoFrameCallback) setTimeout(() => paint(true), 250); });
 // The picture and the ship move a little against each other, like things at different distances.
 if (!calm) document.querySelector('.hero').addEventListener('pointermove', event => {
   if (event.pointerType === 'touch') return;
@@ -236,6 +282,12 @@ vec3 c=texture(t,vec2((mod(i,4.)+u.x)/4.,(floor(i/4.)+1.-u.y)/4.)).rgb;c*=mix(.2
     },
   };
 })();
+let storySeen = false, screenSeen = false;
+watchView(story, 0, seen => {
+  storySeen = seen;
+  if (!seen) { rewind.pause(); storyAt = 0; }
+});
+watchView($('screen'), 0, seen => { screenSeen = seen; });
 function tell() {
   const tall = story.offsetHeight, top = tall && story.getBoundingClientRect().top, room = tall - innerHeight, time = performance.now();
   if (!tall || top > innerHeight || top < -tall) { if (!rewind.paused) rewind.pause(); storyAt = 0; return; } // put away after a clip, or not on the screen
@@ -600,7 +652,7 @@ movie.onpause = () => { if (!calm || shown) play(); };
 /* Size limit. It changes by itself until the visitor picks one. */
 let sized = false, sizeSeen = false;
 const sizes = [...$('size').querySelectorAll('button')];
-watchView($('size'), .6, seen => { sizeSeen = seen; });
+cardStack.watch($('size'), .6, seen => { sizeSeen = seen; });
 if (!calm) setInterval(() => { if (sizeSeen && !sized && !document.hidden) sizeTo(sizes[(sizes.findIndex(x => x.getAttribute('aria-pressed') === 'true') + 1) % sizes.length]); }, 2600);
 for (const button of sizes) button.onclick = () => { sized = true; sizeTo(button); };
 function sizeTo(button) {
@@ -619,7 +671,8 @@ function coverAt(x, y) {
   const b = blur.getBoundingClientRect(), t = $('text').getBoundingClientRect();
   const both = Math.max(0, Math.min(b.right, t.right) - Math.max(b.left, t.left)) * Math.max(0, Math.min(b.bottom, t.bottom) - Math.max(b.top, t.top));
   const hidden = both > t.width * t.height * .85;
-  $('cover-tip').textContent = hidden ? 'Nobody will ever know.' : held ? 'Drag the box over the message.' : 'You can move this box. Watch.';
+  const tip = hidden ? 'Nobody will ever know.' : held ? 'Drag the box over the message.' : 'You can move this box. Watch.';
+  if ($('cover-tip').textContent !== tip) $('cover-tip').textContent = tip;
   blur.classList.toggle('known', held || hidden);
   if (hidden && held) note('You hid Mom’s message', 'media/frost.jpg');
 }
@@ -643,20 +696,29 @@ blur.onkeydown = event => {
 };
 
 // The first time it comes into view, the box covers the message by itself, goes back, and it is the visitor's turn.
-let coverSeen = false;
-watchView(cover, .7, async seen => {
+let coverSeen = false, coverVisible = false, resumeCover;
+cardStack.watch(cover, .7, async seen => {
+  coverVisible = seen;
+  if (seen) resumeCover?.();
   if (!seen || coverSeen || held) return;
   coverSeen = true;
   const pointer = $('cover-hand'), pause = ms => new Promise(go => setTimeout(go, ms));
   const go = async ([x0, y0], [x1, y1], time) => {
-    const start = performance.now();
+    let start = performance.now();
     for (let p = 0; p < 1 && !held;) {
       await new Promise(requestAnimationFrame);
+      if (!coverVisible && !held) {
+        const away = performance.now();
+        await new Promise(resolve => { resumeCover = resolve; });
+        resumeCover = null;
+        start += performance.now() - away;
+      }
       if (held) return;
       p = Math.min(1, (performance.now() - start) / time);
       const ease = p * p * (3 - 2 * p), x = x0 + (x1 - x0) * ease, y = y0 + (y1 - y0) * ease;
       coverAt(x, y);
       pointer.style.transform = `translate(${blur.offsetLeft + blur.offsetWidth * .72}px, ${blur.offsetTop + blur.offsetHeight * .62}px)`;
+      if (x0 === x1 && y0 === y1) return pause(time); // The hand is waiting. No need to move the box again.
     }
   };
   if (!calm) {
@@ -728,11 +790,11 @@ listed = true; keepLog();
 
 /* Films inside the cards. Each one loads when it is almost on screen and runs only while it can be seen. */
 const live = [...document.querySelectorAll('video[data-live]')];
-for (const one of live) new IntersectionObserver(list => {
-  one.dataset.on = list.at(-1).isIntersecting ? 1 : '';
+for (const one of live) cardStack.watch(one.parentElement, 0, seen => {
+  one.dataset.on = seen ? 1 : '';
   if (calm) return;
   if (one.dataset.on && !document.hidden) { if (!one.getAttribute('src')) one.src = sharp && 'sharp' in one.dataset ? one.dataset.live.replace('.mp4', '-hd.mp4') : one.dataset.live; one.play().catch(() => {}); } else one.pause();
-}, { rootMargin: '15%' }).observe(one);
+}, '15%');
 document.addEventListener('visibilitychange', () => { for (const one of live) if (document.hidden) one.pause(); else if (one.dataset.on && !calm) one.play().catch(() => {}); });
 
 /* The Replay page of the app, running. The ring is the sound of the last minute, and new sound is written over the oldest. */
@@ -748,7 +810,7 @@ const ticks = Array.from({ length: many }, (_, i) => { const who = listen(i * .3
 let writing = 0, wrote = 0, liveSeen = false, flash = 0, recording = 0;
 $('meters').innerHTML = ['Game', 'Microphone', 'Discord'].map(name => `<div style="--tone:${tones[name]}"><b>${name}</b><span><i></i></span></div>`).join('');
 const bars = [...$('meters').querySelectorAll('i')];
-watchView($('live'), .1, seen => { liveSeen = seen; });
+cardStack.watch($('live'), .1, seen => { liveSeen = seen; });
 function drawTicks() {
   pen.clearRect(0, 0, 520, 520); pen.lineCap = 'round'; pen.lineWidth = 8;
   ticks.forEach(({ who, v }, i) => {
@@ -834,7 +896,7 @@ watchView($('library'), .5, async seen => {
 /* Zoom */
 const look = $('look'), zoomed = $('zoomed'), map = $('map').getContext('2d'), spotAt = { x: .5, y: .62 };
 let closer = 1, closerNow = 1, zoomOwn = false, lookSeen = false, zoomFrom = 0;
-watchView(look, .35, seen => { lookSeen = seen; zoomFrom = performance.now(); });
+cardStack.watch(look, .35, seen => { lookSeen = seen; zoomFrom = performance.now(); });
 $('zoom').oninput = () => { zoomOwn = true; closer = +$('zoom').value; note('You zoomed in', 'media/still-moss.jpg'); };
 $('zoom-reset').onclick = () => { zoomOwn = true; closer = 1; $('zoom').value = 1; };
 look.onpointerdown = event => {
@@ -873,11 +935,7 @@ function follower(time) {
     if (recording) $('record-time').textContent = stamp(performance.now() - recording);
   }
   if (lookSeen) drawZoom(time);
-
-  // A card steps back a little when the next one slides over it.
-  if (innerWidth > 900 && cardsSeen) { const at = cards.map(card => card.getBoundingClientRect().top), tall = cards.map(card => card.offsetHeight); cards.forEach((card, i) => { if (i + 1 < cards.length) put(card, '--behind', clamp(1 - (at[i + 1] - at[i]) / tall[i]).toFixed(3)); }); }
 }
-const cards = [...document.querySelectorAll('.stack article')];
 
 /* The menu that comes along. Its playhead runs through the part of the page that is on screen. */
 const dock = $('dock'), stops = [...$('track').querySelectorAll('a')].map((link, i) => { link.style.setProperty('--n', i); return { link, part: document.querySelector(link.hash), was: '', here: false }; });
@@ -886,7 +944,6 @@ let dockOn = false, airNow = '', atGet = false, wasLocked = true;
 let places = [], pageRoom = 1, lastY = -1;
 const measure = () => { places = [...stops.map(x => x.part), $('get'), $('contact')].map(part => part.getBoundingClientRect().top + scrollY); pageRoom = Math.max(1, root.scrollHeight - innerHeight); lastY = -1; };
 new ResizeObserver(measure).observe(document.body); addEventListener('resize', measure); measure();
-let cardsSeen = false; watchView($('features'), 0, seen => { cardsSeen = seen; });
 function whereNow() {
   const y = scrollY, locked = root.classList.contains('locked'); if (y === lastY && locked === wasLocked) return; lastY = y; wasLocked = locked;
   const read = clamp(y / pageRoom).toFixed(4); put($('line'), '--read', read); if (airNow > 0) put($('air'), '--read', read);
@@ -913,17 +970,27 @@ const peek = $('peek').getContext('2d'), tiny = document.createElement('canvas')
 const looks = [[.1, 12], [.21, 28], [.28, 37], [.37, 43], [.48, 50], [.67, 58], [.86, 64], [1.35, 75], [1.75, 80], [2.2, 87], [3.6, 94], [7, 97]];
 function lookAt(given) { const i = looks.findIndex(([value]) => value >= given); if (i <= 0) return i ? 97 : 12; const [from, low] = looks[i - 1], [to, high] = looks[i]; return mix(low, high, (given - from) / (to - from)); }
 let peekSeen = false, weightOwn = false, weightNow = 24, weightDrawn = 0, weightFrom = 0;
+let peekChanged = true;
 peekStill.src = 'media/still-rose.jpg'; watchView($('weighing'), .4, seen => { peekSeen = seen; weightFrom = performance.now(); });
 weight.oninput = () => { weightOwn = true; note('You made a clip smaller', 'media/still-rose.jpg'); };
 function drawPeek(time) {
   if (!peekSeen && weightDrawn || !peekStill.complete || !peekStill.naturalWidth) return;
   if (!weightOwn && !calm) weight.value = 21 + Math.cos((time - weightFrom) / 1500) * 18;
   weightNow += (weight.value - weightNow) * .2; if (Math.abs(weight.value - weightNow) < .05) weightNow = +weight.value;
-  if (weightNow === weightDrawn) return; weightDrawn = weightNow;
+  if (weightNow === weightDrawn && !peekChanged) return; weightDrawn = weightNow;
   const given = (weightNow * 8 * .965 / 30 - .128) / 1.72, look = given >= 1.75 ? 'Sharp' : given >= .72 ? 'Okay' : 'Blurry', good = clamp((lookAt(given) - 40) / 60); // the app's own numbers, for 30 seconds of a fast game
-  tiny.width = Math.round(mix(74, 960, clamp((lookAt(given) - 24) / 56) ** 1.6)); tiny.height = Math.round(tiny.width * 9 / 16); tinyPen.drawImage(peekStill, 0, 0, tiny.width, tiny.height);
-  peek.imageSmoothingQuality = 'high'; peek.drawImage(tiny, 0, 0, 960, 540);
-  $('weight-size').textContent = Math.round(weightNow) + ' MB'; $('gauge').style.width = Math.max(5, good * 100) + '%'; $('weighing').dataset.look = look;
+  // Reuse the scaled picture until its resolution or the clip frame changes.
+  const width = Math.round(mix(74, 960, clamp((lookAt(given) - 24) / 56) ** 1.6));
+  if (width !== tiny.width || peekChanged) {
+    if (width !== tiny.width || tiny.height !== Math.round(width * 9 / 16)) { tiny.width = width; tiny.height = Math.round(width * 9 / 16); }
+    tinyPen.drawImage(peekStill, 0, 0, tiny.width, tiny.height);
+    peek.imageSmoothingQuality = 'high'; peek.drawImage(tiny, 0, 0, 960, 540);
+    peekChanged = false;
+  }
+  const label = Math.round(weightNow) + ' MB';
+  if ($('weight-size').textContent !== label) $('weight-size').textContent = label;
+  put($('gauge'), 'width', Math.max(5, good * 100) + '%');
+  if ($('weighing').dataset.look !== look) $('weighing').dataset.look = look;
   if ($('weight-word').textContent !== look) $('weight-word').textContent = look;
 }
 
@@ -1006,6 +1073,7 @@ if (!calm) for (const card of document.querySelectorAll('[data-tilt]')) {
 
 /* One loop for everything that follows the scroll or the playhead */
 function frameStep(time = 0) {
+  cardStack.update();
   if (!calm) whereNow(); // first the measuring, then the changes
   if (onStage) {
     film.style.setProperty('--p', game.currentTime / (game.duration || full));
@@ -1014,13 +1082,15 @@ function frameStep(time = 0) {
   }
   if (!clip.paused && (clip.currentTime >= final() - .05 || clip.currentTime < first() - .3)) clip.currentTime = first();
   put($('head'), '--p', clamp(clip.currentTime / full));
-  voices(); captions(); levels(); if (onStage) paint();
+  voices(); captions(); levels(); if (onStage && !game.requestVideoFrameCallback) paint();
   if (calm) { whereNow(); if (lookSeen) drawZoom(time); if (recording) $('record-time').textContent = stamp(performance.now() - recording); } drawPeek(time); if (getSeen) drawGet(time);
   if (!calm) {
-    tell();
+    if (storySeen) tell();
     follower(time);
-    const r = $('screen').getBoundingClientRect();
-    if (r.top < innerHeight && r.bottom > 0) $('screen').style.setProperty('--z', .72 + .28 * clamp((innerHeight - r.top) / (innerHeight * .8)));
+    if (screenSeen) {
+      const r = $('screen').getBoundingClientRect();
+      if (r.top < innerHeight && r.bottom > 0) put($('screen'), '--z', .72 + .28 * clamp((innerHeight - r.top) / (innerHeight * .8)));
+    }
   }
   requestAnimationFrame(frameStep);
 }

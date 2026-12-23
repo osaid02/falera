@@ -117,7 +117,7 @@ const pixels = (w, h) => { const most = touch ? 1.6e6 : 3.4e6, dots = Math.min(d
 let tooSlow = 0; if (root.classList.contains('lite')) level = Math.max(level, 1);
 function pace(gone) {
   if (gone > .2 || performance.now() - began < 2500) return; seenPictures++; seenTime += gone; if (seenTime < 1.3) return;
-  const rate = seenPictures / seenTime; seenPictures = seenTime = 0; if (rate < 40 && level > 1) root.classList.add('lite');
+  const rate = seenPictures / seenTime; seenPictures = seenTime = 0; if (rate < 40 && level > 1) lighten();
   // Nothing left to make lighter and still very slow: from now on the films instead of the live game. Only at the top, so nobody loses a clip
   if (rate < 18 && level === levelsOf.length - 1 && !document.hidden && ++tooSlow > 2) { try { sessionStorage.setItem('falera-film', 1); if (scrollY < 40 && !root.classList.contains('clipped')) return location.reload(); } catch { } }
   if (rate > 50 || level === levelsOf.length - 1 && !world.options.mirror) return;
@@ -268,6 +268,12 @@ vec3 c=texture(t,vec2((mod(i,4.)+u.x)/4.,(floor(i/4.)+1.-u.y)/4.)).rgb;c*=mix(.2
     },
   };
 })();
+let storySeen = false, screenSeen = false;
+watchView(story, 0, seen => {
+  storySeen = seen;
+  if (!seen) { rewind.pause(); storyAt = 0; }
+});
+watchView($('screen'), 0, seen => { screenSeen = seen; });
 function tell() {
   const tall = story.offsetHeight, top = tall && story.getBoundingClientRect().top, room = tall - innerHeight, time = performance.now();
   if (!tall || top > innerHeight || top < -tall) { if (!rewind.paused) rewind.pause(); storyAt = 0; return; } // put away after a clip, or not on the screen
@@ -623,7 +629,7 @@ movie.onpause = () => { if (!calm || shown) play(); };
 /* Size limit. It changes by itself until the visitor picks one. */
 let sized = false, sizeSeen = false;
 const sizes = [...$('size').querySelectorAll('button')];
-watchView($('size'), .6, seen => { sizeSeen = seen; });
+cardStack.watch($('size'), .6, seen => { sizeSeen = seen; });
 if (!calm) setInterval(() => { if (sizeSeen && !sized && !document.hidden) sizeTo(sizes[(sizes.findIndex(x => x.getAttribute('aria-pressed') === 'true') + 1) % sizes.length]); }, 2600);
 for (const button of sizes) button.onclick = () => { sized = true; sizeTo(button); };
 function sizeTo(button) {
@@ -642,7 +648,8 @@ function coverAt(x, y) {
   const b = blur.getBoundingClientRect(), t = $('text').getBoundingClientRect();
   const both = Math.max(0, Math.min(b.right, t.right) - Math.max(b.left, t.left)) * Math.max(0, Math.min(b.bottom, t.bottom) - Math.max(b.top, t.top));
   const hidden = both > t.width * t.height * .85;
-  $('cover-tip').textContent = hidden ? 'Nobody will ever know.' : held ? 'Drag the box over the message.' : 'You can move this box. Watch.';
+  const tip = hidden ? 'Nobody will ever know.' : held ? 'Drag the box over the message.' : 'You can move this box. Watch.';
+  if ($('cover-tip').textContent !== tip) $('cover-tip').textContent = tip;
   blur.classList.toggle('known', held || hidden);
   if (hidden && held) note('You hid Mom’s message', 'media/frost.jpg');
 }
@@ -666,20 +673,29 @@ blur.onkeydown = event => {
 };
 
 // The first time it comes into view, the box covers the message by itself, goes back, and it is the visitor's turn.
-let coverSeen = false;
-watchView(cover, .7, async seen => {
+let coverSeen = false, coverVisible = false, resumeCover;
+cardStack.watch(cover, .7, async seen => {
+  coverVisible = seen;
+  if (seen) resumeCover?.();
   if (!seen || coverSeen || held) return;
   coverSeen = true;
   const pointer = $('cover-hand'), pause = ms => new Promise(go => setTimeout(go, ms));
   const go = async ([x0, y0], [x1, y1], time) => {
-    const start = performance.now();
+    let start = performance.now();
     for (let p = 0; p < 1 && !held;) {
       await new Promise(requestAnimationFrame);
+      if (!coverVisible && !held) {
+        const away = performance.now();
+        await new Promise(resolve => { resumeCover = resolve; });
+        resumeCover = null;
+        start += performance.now() - away;
+      }
       if (held) return;
       p = Math.min(1, (performance.now() - start) / time);
       const ease = p * p * (3 - 2 * p), x = x0 + (x1 - x0) * ease, y = y0 + (y1 - y0) * ease;
       coverAt(x, y);
       pointer.style.transform = `translate(${blur.offsetLeft + blur.offsetWidth * .72}px, ${blur.offsetTop + blur.offsetHeight * .62}px)`;
+      if (x0 === x1 && y0 === y1) return pause(time); // The hand is waiting. No need to move the box again.
     }
   };
   if (!calm) {
@@ -774,7 +790,7 @@ const ticks = Array.from({ length: many }, (_, i) => { const who = listen(i * .3
 let writing = 0, wrote = 0, liveSeen = false, flash = 0, recording = 0;
 $('meters').innerHTML = ['Game', 'Microphone', 'Discord'].map(name => `<div style="--tone:${tones[name]}"><b>${name}</b><span><i></i></span></div>`).join('');
 const bars = [...$('meters').querySelectorAll('i')];
-watchView($('live'), .1, seen => { liveSeen = seen; });
+cardStack.watch($('live'), .1, seen => { liveSeen = seen; });
 function drawTicks() {
   pen.clearRect(0, 0, 520, 520); pen.lineCap = 'round'; pen.lineWidth = 8;
   ticks.forEach(({ who, v }, i) => {
@@ -830,6 +846,7 @@ function keepClip(one, long, picture, tag) {
 }
 // Clips that don't fit the search leave, and the others slide into their places.
 function sift(words = $('search').value) {
+  cardStack.refresh();
   const was = new Map(shelf.map(x => [x, x.box.getBoundingClientRect()])); let left = 0;
   for (const item of shelf) { const fits = item.name.toLowerCase().includes(words.trim().toLowerCase()); item.box.hidden = !fits; left += fits; }
   for (const day of $('days').children) day.hidden = ![...day.lastChild.children].some(x => !x.hidden);
@@ -860,7 +877,7 @@ watchView($('library'), .5, async seen => {
 /* Zoom */
 const look = $('look'), zoomed = window.ownPicture($('zoomed')), map = $('map').getContext('2d'), spotAt = { x: .5, y: .62 };
 let closer = 1, closerNow = 1, zoomOwn = false, lookSeen = false, zoomFrom = 0;
-watchView(look, .35, seen => { lookSeen = seen; zoomFrom = performance.now(); });
+cardStack.watch(look, .35, seen => { lookSeen = seen; zoomFrom = performance.now(); });
 $('zoom').oninput = () => { zoomOwn = true; closer = +$('zoom').value; note('You zoomed in', 'media/still-moss.jpg'); };
 $('zoom-reset').onclick = () => { zoomOwn = true; closer = 1; $('zoom').value = 1; };
 look.onpointerdown = event => {
@@ -899,11 +916,7 @@ function follower(time) {
     if (recording) $('record-time').textContent = stamp(performance.now() - recording);
   }
   if (lookSeen) drawZoom(time);
-
-  // A card steps back a little when the next one slides over it.
-  if (innerWidth > 900 && cardsSeen) { const at = cards.map(card => card.getBoundingClientRect().top), tall = cards.map(card => card.offsetHeight); cards.forEach((card, i) => { if (i + 1 < cards.length) put(card, '--behind', clamp(1 - (at[i + 1] - at[i]) / tall[i]).toFixed(3)); }); }
 }
-const cards = [...document.querySelectorAll('.stack article')];
 
 /* The menu that comes along. Its playhead runs through the part of the page that is on screen. */
 const dock = $('dock'), stops = [...$('track').querySelectorAll('a')].map((link, i) => { link.style.setProperty('--n', i); return { link, part: document.querySelector(link.hash), was: '', here: false }; });
@@ -912,7 +925,6 @@ let dockOn = false, airNow = '', atGet = false, wasLocked = true;
 let places = [], pageRoom = 1, lastY = -1;
 const measure = () => { places = [...stops.map(x => x.part), $('get'), $('contact')].map(part => part.getBoundingClientRect().top + scrollY); pageRoom = Math.max(1, root.scrollHeight - innerHeight); lastY = -1; };
 new ResizeObserver(measure).observe(document.body); addEventListener('resize', measure); measure();
-let cardsSeen = false; watchView($('features'), 0, seen => { cardsSeen = seen; });
 function whereNow() {
   const y = scrollY, locked = root.classList.contains('locked'); if (y === lastY && locked === wasLocked) return; lastY = y; wasLocked = locked;
   const read = clamp(y / pageRoom).toFixed(4); put($('line'), '--read', read); if (airNow > 0) put($('air'), '--read', read);
@@ -939,17 +951,27 @@ const peek = $('peek').getContext('2d'), tiny = document.createElement('canvas')
 const looks = [[.1, 12], [.21, 28], [.28, 37], [.37, 43], [.48, 50], [.67, 58], [.86, 64], [1.35, 75], [1.75, 80], [2.2, 87], [3.6, 94], [7, 97]];
 function lookAt(given) { const i = looks.findIndex(([value]) => value >= given); if (i <= 0) return i ? 97 : 12; const [from, low] = looks[i - 1], [to, high] = looks[i]; return mix(low, high, (given - from) / (to - from)); }
 let peekSeen = false, weightOwn = false, weightNow = 24, weightDrawn = 0, weightFrom = 0;
+let peekChanged = true;
 peekStill.src = 'media/still-rose.jpg'; watchView($('weighing'), .4, seen => { peekSeen = seen; weightFrom = performance.now(); });
 weight.oninput = () => { weightOwn = true; note('You made a clip smaller', 'media/still-rose.jpg'); };
 function drawPeek(time) {
   if (!peekSeen && weightDrawn || !peekStill.complete || !peekStill.naturalWidth) return;
   if (!weightOwn && !calm) weight.value = 21 + Math.cos((time - weightFrom) / 1500) * 18;
   weightNow += (weight.value - weightNow) * .2; if (Math.abs(weight.value - weightNow) < .05) weightNow = +weight.value;
-  if (weightNow === weightDrawn && !window.clipNow) return; weightDrawn = weightNow;
+  if (weightNow === weightDrawn && !peekChanged) return; weightDrawn = weightNow;
   const given = (weightNow * 8 * .965 / 30 - .128) / 1.72, look = given >= 1.75 ? 'Sharp' : given >= .72 ? 'Okay' : 'Blurry', good = clamp((lookAt(given) - 40) / 60); // the app's own numbers, for 30 seconds of a fast game
-  tiny.width = Math.round(mix(74, 960, clamp((lookAt(given) - 24) / 56) ** 1.6)); tiny.height = Math.round(tiny.width * 9 / 16); tinyPen.drawImage(window.clipNow || peekStill, 0, 0, tiny.width, tiny.height);
-  peek.imageSmoothingQuality = 'high'; peek.drawImage(tiny, 0, 0, 960, 540);
-  $('weight-size').textContent = Math.round(weightNow) + ' MB'; $('gauge').style.width = Math.max(5, good * 100) + '%'; $('weighing').dataset.look = look;
+  // Reuse the scaled picture until its resolution or the clip frame changes.
+  const width = Math.round(mix(74, 960, clamp((lookAt(given) - 24) / 56) ** 1.6));
+  if (width !== tiny.width || peekChanged) {
+    if (width !== tiny.width || tiny.height !== Math.round(width * 9 / 16)) { tiny.width = width; tiny.height = Math.round(width * 9 / 16); }
+    tinyPen.drawImage(window.clipNow || peekStill, 0, 0, tiny.width, tiny.height);
+    peek.imageSmoothingQuality = 'high'; peek.drawImage(tiny, 0, 0, 960, 540);
+    peekChanged = false;
+  }
+  const label = Math.round(weightNow) + ' MB';
+  if ($('weight-size').textContent !== label) $('weight-size').textContent = label;
+  put($('gauge'), 'width', Math.max(5, good * 100) + '%');
+  if ($('weighing').dataset.look !== look) $('weighing').dataset.look = look;
   if ($('weight-word').textContent !== look) $('weight-word').textContent = look;
 }
 
@@ -1033,6 +1055,7 @@ if (!calm) for (const card of document.querySelectorAll('[data-tilt]')) {
 /* One loop for everything that follows the scroll or the playhead */
 let lastFrame = 0;
 function frameStep(time = 0) {
+  cardStack.update();
   const gone = Math.min(.25, Math.max(0, time - lastFrame) / 1000); lastFrame = time;
   if (!calm) whereNow(); // first the measuring, then the changes
   if (onStage && !root.classList.contains('clipped')) fly(gone);
@@ -1042,10 +1065,12 @@ function frameStep(time = 0) {
   voices(); captions(); levels(); if (near || tape.eye) tape.draw(); window.tourStep?.(gone); tape.player.follow(clip.currentTime, tape.going && !tape.eye, clip.muted ? 0 : clip.volume); wakeCard();
   if (calm) { whereNow(); if (lookSeen) drawZoom(time); if (recording) $('record-time').textContent = stamp(performance.now() - recording); } drawPeek(time); if (getSeen) drawGet(time);
   if (!calm) {
-    tell();
+    if (storySeen) tell();
     follower(time);
-    const r = $('screen').getBoundingClientRect();
-    if (r.top < innerHeight && r.bottom > 0) $('screen').style.setProperty('--z', .72 + .28 * clamp((innerHeight - r.top) / (innerHeight * .8)));
+    if (screenSeen) {
+      const r = $('screen').getBoundingClientRect();
+      if (r.top < innerHeight && r.bottom > 0) put($('screen'), '--z', .72 + .28 * clamp((innerHeight - r.top) / (innerHeight * .8)));
+    }
   }
   requestAnimationFrame(frameStep);
 }
@@ -1113,7 +1138,11 @@ function endingOf(tour) {
 /* Sample 1: the game comes back live behind the last three parts of the page */
 const ending = makeTour({ flight: Object.assign(makeFlight(world, { start: 2600, seconds: .4 }), { follow: .3, followY: .4, peace: true }).warm(2), room: $('finale'), paint: $('end'), front: $('end-ship'), stops: [lastStops.questions, lastStops.get, lastStops.contact] });
 const endingStep = endingOf(ending);
-window.tourStep = gone => { put($('finale'), '--off', Math.round(Math.max(0, -$('finale').getBoundingClientRect().top)) + 'px'); endingStep(gone); ending.tick(gone); };
+window.tourStep = gone => {
+  if (!ending.seen) return;
+  put($('finale'), '--off', Math.round(Math.max(0, -$('finale').getBoundingClientRect().top)) + 'px');
+  endingStep(gone); ending.tick(gone);
+};
 
 /* A camera anywhere around the ship, for the edits of sample 1. v: like CHASE in flight.js. It stays between the walls and above the water */
 const lensAt = (s, v) => {
@@ -1141,23 +1170,35 @@ const lensAt = (s, v) => {
     $('start').querySelector('b').textContent = name; $('start').style.backgroundImage = `url(${games.find(x => x.id === shown.id).still})`; called = name; $('corner-saved').querySelector('i').textContent = name; $('shrunk').style.backgroundImage = 'none'; backs = cards.map((card, i) => ({ card, i }));
   }
   function backdrop() { const { card, i } = backs.shift(), s = shown.at(.8 + i * 1.05); sheet.width = 960; sheet.height = 540; world.draw({ ...s, cam: lensAt(s, views[i % views.length]) }, { w: 960, h: 540 }); world.copy(sheetPen); sheet.toBlob(b => { const old = card.dataset.back; card.dataset.back = URL.createObjectURL(b); card.style.setProperty('--pic', `url(${card.dataset.back})`); if (old) setTimeout(() => URL.revokeObjectURL(old), 2000); }, 'image/jpeg', .8); }
-  // On a slow PC: no soft glass and shadows over a moving picture, and animations only run where they can be seen
-  let light1 = false; function lighten() { root.classList.add('lite'); if (light1) return; light1 = true; setInterval(() => { for (const a of document.getAnimations()) { const box = a.effect?.target, r = box?.getBoundingClientRect?.(); if (!r || a.effect.getTiming().iterations !== Infinity) continue; const on = r.bottom > -50 && r.top < innerHeight + 50; if (on && a.playState === 'paused' && a.held1) { a.held1 = false; a.play(); } else if (!on && a.playState === 'running') { a.held1 = true; a.pause(); } } }, 500); }
   const see = r => r.width > 4 && r.bottom > -40 && r.top < innerHeight + 40;
   function paintOn(c, w, h, big, words = true) { if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } const pen = penOf(c); world.copy(pen, 0, 0, w, h); if (words) drawHud(pen, shown.at(at), world, { big }); }
   addEventListener('scroll', () => { scrolled = performance.now(); }, { passive: true });
+  // Reuse the seven positions between scrolls. The size slider and library can move a stop on their own.
+  let places, revision;
+  const resized = new ResizeObserver(cardStack.refresh);
+  for (const box of [$('shrunk'), $('library'), $('weighing'), $('corner')]) resized.observe(box);
+  $('features').addEventListener('animationend', cardStack.refresh);
   const before = window.tourStep;
   window.tourStep = gone => {
     before?.(gone); late = Math.min(.25, late + gone);
     if (!near && !onStage && gone > 0) { count1++; time1 += gone; if (time1 > 1.2) { const speed = count1 / time1; slow2 = speed < 48 ? slow2 + 1 : 0; if (slow2 > 2) { slow1 = Math.max(slow1, speed < 27 ? 2 : 1); lighten(); } count1 = time1 = 0; } } // a slow graphics card gets smaller pictures, and fewer of them
     if (!tape.replay || !root.classList.contains('clipped') && root.classList.contains('locked')) return; if (shown !== tape.replay) renew();
-    const H = innerHeight, places = stops.map(x => { const [box, own] = x(); return { box, own, r: box.getBoundingClientRect() }; });
+    const H = innerHeight;
+    if (revision !== cardStack.revision || Math.abs(pos - Math.round(pos)) > .001) {
+      revision = cardStack.revision;
+      places = stops.map(stop => {
+        const [box, own] = stop();
+        return { box, own, r: box.getBoundingClientRect() };
+      });
+    }
     // How far on its way the clip is: 2.4 is between the third and the fourth stop. The next stop calls it when it comes up from below
     let want = 0; places.forEach(({ r }, j) => { if (!j || !r.width) return; const k = clamp((H * 1.04 - (r.top + r.height / 2)) / (H * .42)); if (k > 0) want = j - 1 + k; });
     if (Math.abs(want - pos) > 1.3) pos = want; else pos += (want - pos) * (1 - Math.exp(-late * 9)); if (Math.abs(want - pos) < .006) pos = want; if (calm) pos = Math.round(want + .4);
     const i = Math.min(Math.floor(pos), places.length - 2), k = pos - i, flying = k > .001 && k < .999;
     places.forEach(({ box, r }, j) => { const waits = j > 0 && pos < j - .001; if (box.classList.contains('waiting') !== waits) { box.classList.toggle('waiting', waits); if (!waits && see(r) && !calm) { box.classList.remove('arrived'); void box.offsetWidth; box.classList.add('arrived'); landed = j; } } });
-    const a = places[i].r, b = places[i + 1].r, visible = places.filter(({ r }, j) => pos >= j - .001 && see(r)), moving = flying && a.width && b.width && (see(a) || see(b));
+    const a = places[i].r, b = places[i + 1].r, moving = flying && a.width && b.width && (see(a) || see(b));
+    const visible = places.filter(({ r, box }, j) => pos >= j - .001 && see(r) &&
+      !cardStack.covered.has(box === $('shrunk') ? $('size') : box));
     if (!moving) mover.style.visibility = 'hidden';
     if (moving) { // the box between the two stops, a little closer to the eye in the middle
       const u = k * k * (3 - 2 * k), arc = Math.sin(Math.PI * u), side = i % 2 ? 1 : -1, w = mix(a.width, b.width, u) * (1 + .1 * arc), h = mix(a.height, b.height, u) * (1 + .1 * arc), x = mix(a.left + a.width / 2, b.left + b.width / 2, u) + side * arc * innerWidth * .05, y = mix(Math.max(a.top + a.height / 2, -a.height * .6), b.top + b.height / 2, u);
@@ -1171,7 +1212,7 @@ const lensAt = (s, v) => {
     const wide = ({ r, box }) => Math.max(r.width, r.height * 16 / 9) * (box === look ? 1.35 : 1), css = Math.max(...visible.map(wide), moving ? Math.max(wide({ r: a }), wide({ r: b })) : 0), dots = Math.min(devicePixelRatio || 1, 2, pixels(innerWidth, innerHeight) * Math.sqrt(innerWidth * innerHeight / (css * css * 9 / 16))), need = css * dots, w = need < 720 || slow1 ? 640 : need < 1100 ? 960 : 1280, h = w * 9 / 16, // only a few sizes: making room for a new one takes the graphics chip a tenth of a second
        key = [w, at, visible.length, moving].join(); if (key === drawnAt) return; drawnAt = key;
     if (world.id !== shown.id) world.set(shown.id); world.draw(shown.at(at), { w, h }); const big = clamp(820 / css, 1, 1.9); window.clipNow = null;
-    for (const { box, own } of visible) if (own) { paintOn(own, w, h, big); if (box === cornerGame.parentElement) paintOn(cornerPen.canvas, w, h, big); } else { paintOn(sheet, 960, 540, 1.3); window.clipNow = sheet; }
+    for (const { box, own } of visible) if (own) { paintOn(own, w, h, big); if (box === cornerGame.parentElement) paintOn(cornerPen.canvas, w, h, big); } else { paintOn(sheet, 960, 540, 1.3); window.clipNow = sheet; peekChanged = true; }
     if (moving) paintOn(mover, w, h, big); const label = `${called} · ${Math.round(to - from)} s`; if ($('start').firstChild.textContent !== label) $('start').firstChild.textContent = label;
   };
   pens.set(sheet, sheetPen); pens.set(cornerPen.canvas, cornerPen);
