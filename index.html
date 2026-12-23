@@ -7,7 +7,7 @@
 <title>Falera: free app for game replays and clips on Windows</title>
 <meta name="description" content="Falera is a free app for Windows that saves game replays and clips. It keeps the last moments of your game: press one button after the play, trim it, and mute the noise.">
 <link rel="icon" href="media/logo.png">
-<link rel="stylesheet" href="style.css?v=9">
+<link rel="stylesheet" href="style.css?v=11">
 <meta property="og:title" content="Play first. Clip later.">
 <meta property="og:description" content="Falera keeps the last moments of your game. Try it on the page.">
 <meta property="og:image" content="https://falera.online/media/share.jpg?v=2">
@@ -18,7 +18,12 @@
 <meta name="twitter:card" content="summary_large_image">
 <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Falera","alternateName":["Falera app","Falera replay app","Falera clips","falera.online"],"url":"https://falera.online/"},{"@type":"SoftwareApplication","name":"Falera","url":"https://falera.online/","image":"https://falera.online/media/logo.png","description":"Falera is a free app for Windows that saves game replays and clips. It keeps the last moments of your game: press one button after the play, trim it, and mute the noise.","applicationCategory":"MultimediaApplication","operatingSystem":"Windows 10, Windows 11","downloadUrl":"https://falera.online/#get","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}]}</script>
 <script src="sounds.js?v=4" defer></script>
-<script src="script.js?v=9" defer></script>
+<script src="world.js" defer></script>
+<script src="flight.js" defer></script>
+<script src="hud.js" defer></script>
+<script src="recorded.js" defer></script>
+<script src="sound.js" defer></script>
+<script src="start.js" defer></script>
 </head>
 <body>
 <svg class="symbols" aria-hidden="true">
@@ -50,7 +55,7 @@
 </div>
 <main id="top">
 <section class="hero" aria-labelledby="headline">
-  <div class="scene"><video id="game" autoplay muted playsinline aria-label="A ship chasing drones"></video><canvas id="back" width="1280" height="720"></canvas><canvas id="wipe" width="1280" height="720"></canvas></div>
+  <div class="scene"><video id="game" autoplay muted playsinline aria-label="A ship chasing drones"></video><canvas id="back" width="1280" height="720"></canvas><canvas id="wipe" width="1280" height="720"></canvas><i id="edge"></i><canvas id="hud" aria-hidden="true"></canvas></div>
   <canvas id="ship" width="1280" height="720" aria-hidden="true"></canvas>
   <div class="shell hero-grid">
     <div class="intro">
@@ -62,11 +67,11 @@
         <span class="first" id="first" role="status"></span>
       </div>
     </div>
-    <div class="finder" id="finder" aria-hidden="true"><div class="rec"><i></i>Replay on</div><span class="clock" id="clock">00:00.00</span></div>
+    <div class="finder" id="finder" aria-hidden="true"><div class="rec"><i></i>Replay on</div><span class="clock" id="clock">00:00.00</span><span id="fly"></span></div>
     <div class="games" id="games" role="group" aria-label="Pick a game"></div>
     <div class="player">
       <button class="circle" id="toggle" aria-label="Pause the game"><svg><use href="#i-pause"/></svg></button>
-      <div class="film" id="film"><div class="strip" id="strip"></div><div class="needle"></div><input id="seek" type="range" min="0" max="8.1" step=".01" value="0" aria-label="Move through the game"></div>
+      <div class="film" id="film"><canvas class="strip" id="strip"></canvas><div class="needle"></div><input id="seek" type="range" min="0" max="8.1" step=".01" value="0" aria-label="Move through the game"></div>
       <button class="circle" id="hero-sound" aria-label="Turn the game’s sound on"><svg><use href="#i-off"/></svg></button>
       <span class="ask" id="ask" hidden>Click anywhere for sound</span>
     </div>
@@ -99,7 +104,7 @@
       <h2 id="guide-title" tabindex="-1">Now make it good.</h2>
       <ol id="steps">
         <li><b>Trim it</b><span>Drag a red handle to the best part.</span></li>
-        <li><b>Mute the noise</b><span>The red part is someone knocking on your friend’s door. Slide across it and it’s gone. Your game keeps its sound.</span></li>
+        <li><b>Mute the noise</b><span>The red part is Mom knocking on your door. Slide across it and it’s gone. Your game keeps its sound.</span></li>
         <li><b>Save it</b><span>It’s ready to send.</span></li>
       </ol>
     </div>
@@ -109,7 +114,7 @@
       <div class="tip"><p id="tip" role="status">Watch how it works.</p><button id="mine">Let me try</button><a id="next" href="#video" hidden>Next part<svg><use href="#i-down"/></svg></a></div>
       <div class="preview" id="preview">
         <video id="clip" poster="media/game.jpg" muted playsinline preload="auto" aria-label="Your clip"></video>
-        <div class="says" id="says" aria-hidden="true" hidden><svg><use href="#i-on"/></svg><span></span></div>
+        <i class="rewinding"></i><i id="flash"></i><div class="says" id="says" aria-hidden="true" hidden><svg><use href="#i-on"/></svg><span></span></div>
         <button id="sound" class="sound"><svg><use href="#i-off"/></svg><span>Turn the sound on</span></button>
       </div>
       <div class="bar"><span id="length">8.2 s</span><div class="compare" id="compare" role="group" aria-label="Hear the difference" hidden><button id="was" aria-pressed="false">Before</button><button id="is" aria-pressed="true">After</button></div><button id="save-clip">Save clip</button></div>
@@ -134,7 +139,7 @@
   <h2 class="shell">The whole thing in 40 seconds.</h2>
   <canvas class="glow" id="movie-glow" width="32" height="18" aria-hidden="true"></canvas>
   <div class="screen" id="screen">
-    <video id="movie" preload="none" playsinline poster="media/film.jpg?v=2" src="media/falera.mp4?v=2" aria-label="Falera in 40 seconds"></video>
+    <video id="movie" preload="none" playsinline poster="media/film.jpg?v=3" src="media/falera.mp4?v=8" aria-label="Falera in 40 seconds"></video>
     <button id="movie-play"><span><svg><use href="#i-play"/></svg></span>Play with sound</button>
   </div>
 </section>
@@ -242,6 +247,7 @@
   </div>
 </section>
 
+<div class="room" id="finale"><div class="sight"><canvas id="end" aria-hidden="true"></canvas><i></i></div><div class="sight front"><canvas id="end-ship" aria-hidden="true"></canvas></div>
 <section class="questions shell" id="questions">
   <h2>Questions</h2>
   <div>
@@ -282,6 +288,7 @@
     </a>
   </div>
 </section>
+</div>
 </main>
 
 <footer class="shell"><a class="brand" href="#top"><img src="media/logo.png" width="28" height="28" alt="">Falera</a><p>The games and sounds on this page are made up for it. Falera isn’t connected to Discord, Spotify, Google or NVIDIA.</p><p class="rights">© 2026 osaid02. All rights reserved. <a href="#get">Download</a> <a href="terms.html">Terms</a></p></footer>

@@ -32,36 +32,19 @@ for (const ring of document.querySelectorAll('.lit')) ring.innerHTML = [...Array
   return line(17.5, 'off') + line(20.2 + 4.1 * loud, 'on');
 }).join('') + '<path pathLength="1" d="M-5.9 .55-1.65 4.8 6.25-4.4"/>';
 
-const root = document.documentElement, game = $('game'), clip = $('clip'), rewind = $('rewind');
-// Big screens get sharp games: 2560 x 1440 at the top, because that picture is wider than the screen, and 1920 x 1080 below.
-// Phones and people who save data get the 1280 x 720 files. A big screen on a slow connection starts with those too, and changes
-// to the sharp ones as soon as they have arrived. A PC that can't keep up goes back to the small ones.
-const large = Math.max(innerWidth, innerHeight) * devicePixelRatio >= 1300 && Math.min(innerWidth, innerHeight) >= 600 && !navigator.connection?.saveData;
-const wide = large ? 2560 : 1280, high = wide * 9 / 16, arrived = {};
-let sharp = large && !(navigator.connection?.downlink < 8), weak = false, coming = new Promise(done => setTimeout(done, 1500));
-function movieOf(kind, id) {
-  const name = kind + '-' + id, small = `media/${name}.mp4`, best = `media/${name}-hd.mp4`;
-  if (!large || weak || sharp) return sharp ? best : small;
-  if (arrived[name]) return arrived[name];
-  if (arrived[name] === undefined) {
-    arrived[name] = '';
-    coming = coming.then(() => fetch(best)).then(answer => answer.ok ? answer.blob() : Promise.reject()).then(file => {
-      arrived[name] = URL.createObjectURL(file);
-      const video = { hero: game, game: clip, rewind }[kind];
-      if (weak || (kind === 'hero' ? playing.id : video.dataset.game) !== id) return;
-      const time = video.currentTime, going = !video.paused;
-      video.src = arrived[name]; video.currentTime = time;
-      if (kind === 'hero') stage(); else if (kind === 'game' && going) play();
-    }).catch(() => {});
-  }
-  return small;
+const root = document.documentElement, rewind = $('rewind'), LONG = 8.2, { world, paper } = window.FALERA_LIVE;
+// The story and the cards use films of the same game. Big screens get the sharp ones.
+const sharp = Math.max(innerWidth, innerHeight) * devicePixelRatio >= 1300 && Math.min(innerWidth, innerHeight) >= 600 && !navigator.connection?.saveData;
+const movieOf = (kind, id) => `media/${kind}-${id}${sharp ? '-hd' : ''}.mp4`;
+function smoothTexture(gl) {
+  gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+  for (const [name, value] of [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]]) gl.texParameteri(gl.TEXTURE_2D, name, value);
 }
-for (const name of ['back', 'wipe', 'ship']) { $(name).width = wide; $(name).height = high; }
-game.src = movieOf('hero', 'canyon');
-/* Five games to pick from. They share one flight and one set of sounds, so the editor below fits all of them. */
+
+/* Five games to pick from. The canyon is the same one, so changing the game in the middle of a flight is fine. */
 const games = [['canyon', 'Canyon Run'], ['frost', 'Frostline'], ['moss', 'Greenwake'], ['rose', 'Salt Flats'], ['night', 'Low Orbit']].map(([id, name]) => ({ id, name, still: `media/still-${id}.jpg` }));
 let playing = games[0], turning = !calm; // turning: the games take turns until the visitor does something
-const back = $('back').getContext('2d'), wipe = $('wipe').getContext('2d');
+const sky = $('back').getContext('2d', { alpha: false }), wipe = $('wipe').getContext('2d', { alpha: false }), near2 = $('ship').getContext('2d'), marks = $('hud').getContext('2d'), stripPen = $('strip').getContext('2d');
 for (const one of games) {
   one.button = document.createElement('button'); one.button.title = one.name; one.button.setAttribute('aria-label', one.name); one.button.style.backgroundImage = `url(${one.still})`;
   one.button.innerHTML = `<span>${one.name}</span>`;
@@ -71,106 +54,151 @@ for (const one of games) {
 function named() {
   for (const one of games) one.button.setAttribute('aria-pressed', one === playing);
   for (const place of document.querySelectorAll('.which')) place.textContent = playing.name;
-  $('strip').style.backgroundImage = `url(media/strip-${playing.id}.jpg)`; root.style.setProperty('--strip', `url(media/strip-${playing.id}.jpg)`);
-  document.documentElement.dataset.game = playing.id;
+  root.style.setProperty('--strip', `url(media/strip-${playing.id}.jpg)`); root.dataset.game = playing.id;
 }
-function pickGame(one, from = game.currentTime) {
+function pickGame(one) {
   if (one === playing) return;
-  playing = one; named();
-  wipe.drawImage($('back'), 0, 0); $('wipe').getAnimations().forEach(x => x.cancel()); $('wipe').style.clipPath = 'none';
-  game.src = movieOf('hero', one.id); game.currentTime = from; stage();
-  game.onseeked = game.onloadeddata = () => {
-    if (game.readyState < 2) return;
-    game.onseeked = game.onloadeddata = null; paint(true);
-    $('wipe').animate([{ clipPath: 'polygon(0 0, 130% 0, 100% 100%, -30% 100%)' }, { clipPath: 'polygon(0 0, 0 0, -30% 100%, -30% 100%)' }], { duration: calm ? 1 : 900, easing: 'cubic-bezier(.7, 0, .2, 1)' }).onfinish = () => { $('wipe').style.clipPath = 'inset(100%)'; };
-    $('wipe').style.clipPath = 'inset(100%)';
-  };
+  playing = one; named(); const layer = $('wipe'), edge = $('edge'), how = { duration: calm ? 1 : 850, easing: 'cubic-bezier(.7, 0, .2, 1)' };
+  if (onStage && flight.drawn) {
+    layer.width = $('back').width; layer.height = $('back').height; wipe.drawImage($('back'), 0, 0); layer.getAnimations().forEach(x => x.cancel());
+    layer.style.clipPath = 'inset(100%)'; layer.animate([{ clipPath: 'polygon(0 0, 130% 0, 100% 100%, -30% 100%)' }, { clipPath: 'polygon(0 0, -6% 0, -36% 100%, -30% 100%)' }], how);
+    edge.animate([{ transform: 'translateX(130%)', opacity: 1 }, { transform: 'translateX(-6%)', opacity: 1 }], how);
+  }
+  flight.redraw = true;
 }
-// The story and the editor get the same game. They wait for it until the visitor leaves the first screen.
-function follow() {
-  if (clip.dataset.game === playing.id) return;
-  clip.dataset.game = rewind.dataset.game = playing.id;
-  clip.poster = rewind.poster = playing.still; clip.src = movieOf('game', playing.id); rewind.src = movieOf('rewind', playing.id);
-  $('trim').style.backgroundImage = `url(media/strip-${playing.id}.jpg)`; $('shrunk').style.backgroundImage = `url(${playing.still})`;
-  reel.load(`media/reel-${playing.id}.jpg`);
-}
-// The game is drawn twice: once behind the headline, and the ship on its own in front of it. The film has the ship's shape in its lower half.
-const ship = (() => {
-  const canvas = $('ship'), gl = canvas.getContext('webgl', { premultipliedAlpha: true }); if (!gl) return () => {};
-  const program = gl.createProgram();
-  for (const [type, code] of [[gl.VERTEX_SHADER, 'attribute vec2 a;varying vec2 v;void main(){v=a*.5+.5;gl_Position=vec4(a,0,1);}'], [gl.FRAGMENT_SHADER, 'precision highp float;varying vec2 v;uniform sampler2D t;uniform vec3 k;uniform vec2 near;void main(){float y=1.-v.y,m=0.;for(int i=0;i<9;i++)m+=texture2D(t,vec2(v.x*k.y,k.x+y*k.z)+vec2(mod(float(i),3.)-1.,floor(float(i)/3.)-1.)*near).r;m=smoothstep(.42,.95,m/9.);gl_FragColor=vec4(texture2D(t,vec2(v.x,y*k.x)).rgb*m,m);}']]) { const part = gl.createShader(type); gl.shaderSource(part, code); gl.compileShader(part); gl.attachShader(program, part); }
-  gl.linkProgram(program); gl.useProgram(program);
-  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(gl.getAttribLocation(program, 'a'), 2, gl.FLOAT, false, 0, 0); smoothTexture(gl);
-  const k = gl.getUniformLocation(program, 'k'), near = gl.getUniformLocation(program, 'near');
-  return () => { try {
-    // The ship's shape is under the picture: as large as it in the small files, half as large in the sharp ones.
-    if (game.videoWidth > 2000) { gl.uniform3f(k, 2 / 3, .5, 1 / 3); gl.uniform2f(near, .0004, .00045); } else { gl.uniform3f(k, .5, 1, .5); gl.uniform2f(near, .0009, .0008); } gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, game); gl.drawArrays(gl.TRIANGLES, 0, 3); } catch { canvas.hidden = true; } }; // a page opened from a folder may not read its own video
-})();
-function smoothTexture(gl) {
-  gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-  for (const [name, value] of [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]]) gl.texParameteri(gl.TEXTURE_2D, name, value);
-}
-let painted = -1;
-function paint(always) {
-  if (game.readyState < 2 || game.seeking && !always || !always && game.currentTime === painted) return;
-  painted = game.currentTime; back.drawImage(game, 0, 0, game.videoWidth, game.videoWidth * 9 / 16, 0, 0, wide, high); ship();
+// The story gets the same game, and people who come to the editor without a clip of their own get a good one.
+function follow(now = false) {
+  const load = () => { if (!tape.own && tape.replay?.id !== playing.id) tape.load(staged(world, playing.id, { start: 900 })); }; if (now) load();
+  if (rewind.dataset.game === playing.id) return; rewind.dataset.game = playing.id;
+  rewind.poster = playing.still; rewind.src = movieOf('rewind', playing.id); $('shrunk').style.backgroundImage = `url(${playing.still})`; reel.load(`media/reel-${playing.id}.jpg`);
+  if (!now) setTimeout(load, 60); // later, because a press on the button brings the visitor's own clip right after this
 }
 
-/* The game at the top */
-const film = $('film'), seek = $('seek');
-// Sound is on from the start. Most browsers only allow that after the first click or key, so until then the page asks for one.
-let running = !calm, onStage = true, heroLoud = true, blocked = false;
-if (calm) { game.autoplay = false; game.pause(); }
-function stage() {
-  if (running && onStage && !document.hidden) {
-    const loudly = heroLoud && !blocked; if (loudly && game.muted) swell(); game.muted = !loudly;
-    game.play().catch(error => { if (error.name === 'NotAllowedError' && !blocked) { blocked = true; stage(); } });
-  } else game.pause();
-  hearing();
-  icon($('toggle'), running ? 'pause' : 'play');
-  $('toggle').setAttribute('aria-label', running ? 'Pause the game' : 'Play the game');
-}
-$('toggle').onclick = () => { turning = false; running = !running; stage(); };
-watchView(document.querySelector('.hero'), .25, seen => { onStage = seen; stage(); });
-seek.oninput = () => { turning = false; game.currentTime = seek.value; };
-game.onended = () => { if (turning && scrollY < 40) { pickGame(games[(games.indexOf(playing) + 1) % games.length], 0); if (!root.classList.contains('locked')) follow(); return; } game.currentTime = 0; stage(); };
-game.addEventListener('loadeddata', () => paint(true));
-// After a jump the browser can say it is done before the new picture is there. This draws it again once it really shows.
-game.addEventListener('seeked', () => { if (game.requestVideoFrameCallback) game.requestVideoFrameCallback(() => paint(true)); setTimeout(() => paint(true), 250); });
-// The picture and the ship move a little against each other, like things at different distances.
-if (!calm) document.querySelector('.hero').addEventListener('pointermove', event => {
-  if (event.pointerType === 'touch') return;
-  root.style.setProperty('--mx', (.5 - event.clientX / innerWidth).toFixed(3)); root.style.setProperty('--my', (.5 - event.clientY / innerHeight).toFixed(3));
+/* The clip in the editor. It behaves like a video, but the game draws it: it is the visitor's own flight, played again. */
+const clip = document.createElement('canvas'), clipPen = clip.getContext('2d', { alpha: false }); clip.id = 'clip'; clip.setAttribute('role', 'img'); clip.setAttribute('aria-label', 'Your clip'); $('clip').replaceWith(clip);
+const tape = {
+  replay: null, own: false, time: 0, going: false, drawn: -1, player: makeReplayPlayer(), eye: null, words: true,
+  load(replay, own = false) {
+    tape.replay = replay; tape.own = own; tape.time = 0; tape.drawn = -1; clip.dataset.game = replay.id; tape.bare = true; tape.pictures();
+    replaySound(replay).then(({ sound, level }) => { if (tape.replay === replay) { tape.player.load(sound); tracks.Game.level = level; barsOf(tracks.Game); } });
+  },
+  strip(sheet) { sheet.toBlob(b => { URL.revokeObjectURL(tape.stripAt); tape.stripAt = URL.createObjectURL(b); $('trim').style.backgroundImage = `url(${tape.stripAt})`; }, 'image/jpeg', .85); },
+  pictures() { // eighteen of them, for the trim bar. The strip under the game already has them for the visitor's own clip: drawing them again made the page stand still for a third of a second
+    if (!tape.bare || !tape.replay || !world.compiled()) return; tape.bare = false; const replay = tape.replay, pictures = document.createElement('canvas'), pen = pictures.getContext('2d', { alpha: false }); pictures.width = 2880; pictures.height = 90; pen.imageSmoothingQuality = 'high'; const start = replay.list[0].t, has = tape.own && shots2.length > 16 && shots2[0].t < start + 1; if (has) { for (let i = 0; i < 18; i++) { const t = start + (i + .5) / 18 * LONG; pen.drawImage(shots2.reduce((a, b) => Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a).c, i * 160, 0); } return tape.strip(pictures); } const was = world.id; world.set(replay.id);
+    for (let i = 0; i < 18; i++) { world.draw(replay.at((i + .5) / 18 * LONG), { w: 480, h: 270 }); world.copy(pen, i * 160, 0, 160, 90); } world.set(was);
+    tape.strip(pictures);
+  },
+  // Where the game may show: above the timeline and next to the words
+  room() {
+    const box = clip.getBoundingClientRect(), wide = innerWidth > 900; if (!wide) return { shift: [0, 0], box: [.035, .05, .965, .95], big: 1.5, zoom: 1 };
+    const l = $('steps').getBoundingClientRect().right - box.left, t = 84, r = box.width - 36, b = demo.getBoundingClientRect().top - box.top; return { shift: [(l + r) / box.width - 1, 1 - (t + b) / box.height], box: [l / box.width, t / box.height, r / box.width, (b - 16) / box.height], big: .92, zoom: clamp((b - t) / box.height * 1.32, .5, 1) };
+  },
+  draw() {
+    if (!tape.replay || !world.compiled()) return; tape.pictures(); const size = clip.clientWidth, tall = clip.clientHeight; if (!size) return;
+    const scale = pixels(size, tall), w = Math.round(size * scale), h = Math.round(tall * scale), room = tape.eye || tape.room();
+    const same = clip.width === w && clip.height === h; if (same && tape.drawn === tape.time && !tape.eye || world.busy()) return; if (!same) { clip.width = w; clip.height = h; } tape.drawn = tape.time;
+    if (world.id !== tape.replay.id) world.set(tape.replay.id); const s0 = tape.replay.at(tape.time), s = room.round === undefined ? s0 : { ...s0, rush: 0, cam: roundIt(s0, room.round) }; world.draw(s, { w, h, shift: room.shift, zoom: room.zoom, rich: room.rich }); world.copy(clipPen); if (tape.words) drawHud(clipPen, s, world, { box: room.box, big: room.big, score: innerWidth <= 900 });
+  },
+  tick(gone) { if (!tape.going) return; tape.time += gone; if (tape.time >= LONG) { tape.time = LONG; tape.going = false; clip.onended?.(); } },
+};
+Object.defineProperties(clip, {
+  currentTime: { get: () => tape.time, set: t => { tape.time = clamp(Number(t) || 0, 0, LONG); } }, paused: { get: () => !tape.going }, seeking: { value: false }, readyState: { get: () => tape.replay ? 4 : 0 },
+  muted: { value: true, writable: true }, volume: { value: 1, writable: true },
 });
+clip.play = async () => { if (tape.replay) tape.going = true; }; clip.pause = () => { tape.going = false; };
+
+/* The game at the top. It flies by itself until the visitor takes over, and it keeps the last seconds, like Falera does with a real game. */
+const hero = document.querySelector('.hero'), film = $('film'), seek = $('seek'), gameSound = makeGameSound(), touch = matchMedia('(pointer: coarse)').matches;
+const flight = Object.assign(makeFlight(world, { start: 420, seconds: LONG }), { follow: .34, followY: .55, drawn: false, redraw: true }); flight.warm(13);
+const pilot = { on: false, x: 0, y: 0, fire: false, boost: false }; let handAt = -1e9, held2 = false, flown = 0, ago = 0, winding = false, heardTo = flight.state.t, look1 = { shift: [0, 0], zoom: 1 }, own = 0;
+// How many points the picture has. A slow graphics card gets fewer, and in the end no reflections, so the game stays smooth.
+const card = world.card?.() || '', levelsOf = [1, .86, .74, .62, .52], began = performance.now(); let level = touch ? 3 : /intel|uhd|iris|vega|radeon\(tm\) graphics/i.test(card) ? 2 : 0, seenPictures = 0, seenTime = 0;
+const pixels = (w, h) => { const most = touch ? 1.6e6 : 3.4e6, dots = Math.min(devicePixelRatio || 1, 2) * levelsOf[level]; return Math.min(dots, Math.sqrt(most / Math.max(1, w * h))); };
+function pace(gone) {
+  if (gone > .2 || performance.now() - began < 2500) return; seenPictures++; seenTime += gone; if (seenTime < 1.3) return;
+  const rate = seenPictures / seenTime; seenPictures = seenTime = 0; if (rate > 50 || level === levelsOf.length - 1 && !world.options.mirror) return;
+  if (level < levelsOf.length - 1) level++; else if (world.options.shade) world.options.shade = false; else world.options.mirror = false;
+}
+// A graphics card with nothing to draw falls asleep, and an Intel one needs up to a second to wake up: the page froze when the game came back (measured on 2026-12-23). A tiny picture twice a second keeps it awake.
+function wakeCard() { if (!calm && world.compiled() && performance.now() - world.drawn > 450) world.draw(flight.state, { w: 64, h: 36 }); }
+let running = !calm, onStage = true, heroLoud = true, blocked = !navigator.userActivation?.hasBeenActive; // Browsers forbid sound until the first click or key
+function stage() {
+  gameSound.on(running && onStage && !document.hidden && heroLoud && !blocked); hearing();
+  icon($('toggle'), running ? 'pause' : 'play'); $('toggle').setAttribute('aria-label', running ? 'Pause the game' : 'Play the game');
+}
 function hearing() {
-  const on = heroLoud && !blocked;
-  icon($('hero-sound'), on ? 'on' : 'off'); $('ask').hidden = !blocked || !running;
+  const on = heroLoud && !blocked; icon($('hero-sound'), on ? 'on' : 'off'); $('ask').hidden = !blocked || !running;
   $('hero-sound').setAttribute('aria-label', on ? 'Turn the game’s sound off' : 'Turn the game’s sound on');
 }
-// The sharp file is large. When it doesn't arrive in time, or the PC skips many of its pictures, the small one takes over.
-let late, seenAll = 0, seenLost = 0, slowly = 0;
-function lighter(now) {
-  if (!sharp) return;
-  sharp = false; weak = now; const time = game.currentTime; game.src = movieOf('hero', playing.id); game.currentTime = time; stage();
-}
-game.addEventListener('waiting', () => { clearTimeout(late); late = setTimeout(() => { if (running && onStage && !document.hidden && game.readyState < 3) lighter(false); }, 2500); });
-game.addEventListener('playing', () => clearTimeout(late));
-if (large) setInterval(() => {
-  const all = game.getVideoPlaybackQuality?.(); if (!all || game.paused || document.hidden || weak || game.videoWidth < 2000) return;
-  const shown = all.totalVideoFrames - seenAll, lost = all.droppedVideoFrames - seenLost; seenAll = all.totalVideoFrames; seenLost = all.droppedVideoFrames;
-  slowly = shown > 30 && lost / shown > .35 ? slowly + 1 : 0;
-  if (slowly > 1) { sharp = true; lighter(true); }
-}, 2000);
-function swell() { // not all at once
-  const start = performance.now(); game.volume = 0;
-  const up = () => { const now = clamp((performance.now() - start) / 700); game.volume = now; if (now < 1) requestAnimationFrame(up); };
-  up();
-}
-$('hero-sound').onclick = () => { if (blocked) blocked = false; else heroLoud = !heroLoud; if (running) stage(); else hearing(); };
-if (matchMedia('(pointer: coarse)').matches) $('ask').textContent = 'Tap anywhere for sound';
+$('toggle').onclick = () => { turning = false; running = !running; stage(); };
+$('hero-sound').onclick = () => { if (blocked) blocked = false; else heroLoud = !heroLoud; stage(); };
+watchView(hero, .25, seen => { onStage = seen; flight.redraw = true; stage(); });
+if (touch) $('ask').textContent = 'Tap anywhere for sound';
 const firstTouch = event => { if (blocked && event.isTrusted && !['Escape', 'Tab'].includes(event.key) && !event.target.closest?.('#hero-sound')) { blocked = false; stage(); } };
 addEventListener('pointerup', firstTouch, true); addEventListener('keydown', firstTouch, true);
+
+// Steering: the ship goes where the mouse is. On a phone, where the finger is.
+function steer(event) {
+  const r = hero.getBoundingClientRect(), wide = r.width / r.height, x = (event.clientX - r.left) / r.width * 2 - 1 - look1.shift[0], y = 1 - (event.clientY - r.top) / r.height * 2 - look1.shift[1];
+  pilot.x = clamp(x / (.94 / wide * look1.zoom), -1, 1); pilot.y = clamp(-(y / look1.zoom + .34) * 2.2, -1, 1); if (!pilot.on && running) { pilot.on = true; turning = false; } handAt = performance.now();
+}
+if (!calm) {
+  hero.addEventListener('pointermove', event => { if (event.pointerType !== 'touch' || held2) steer(event); });
+  hero.addEventListener('pointerleave', () => { if (!held2) handAt = Math.min(handAt, performance.now() - 3500); });
+  hero.addEventListener('pointerdown', event => {
+    if (event.button || event.target.closest('button, a, input, .player') || event.pointerType === 'touch' && !event.target.closest('#finder')) return;
+    held2 = true; pilot.fire = pilot.boost = true; steer(event); try { hero.setPointerCapture(event.pointerId); } catch {}
+  });
+  for (const end of ['pointerup', 'pointercancel']) hero.addEventListener(end, () => { held2 = pilot.fire = pilot.boost = false; });
+  $('fly').textContent = touch ? 'Drag here to fly' : 'Move your mouse to fly';
+} else $('fly').remove();
+flight.onkill = streak => {
+  if (pilot.on) { own++; note(streak > 1 ? `You got a ${streak > 2 ? 'triple' : 'double'} takedown` : 'You got a takedown', playing.still); }
+  hero.classList.remove('hit'); void hero.offsetWidth; hero.classList.add('hit');
+};
+
+// The strip below the game holds its last seconds. New pictures come in on the right, and the oldest ones fall off on the left.
+const each = LONG / 18, shots2 = []; let nextShot = 0;
+function shootStrip(t) {
+  const old = shots2.length > 20 ? shots2.shift().c : null, c = old || document.createElement('canvas'), pen = c.getContext('2d', { alpha: false }); if (!old) { c.width = 160; c.height = 90; } pen.imageSmoothingQuality = 'high';
+  const W = world.w, H = world.h, h = H * .86, w = Math.min(W, h * 16 / 9); pen.drawImage(paper, clamp((look1.shift[0] + 1) / 2 * W - w / 2, 0, W - w), paper.height - H + clamp((1 - look1.shift[1]) / 2 * H - h / 2, 0, H - h), w, h, 0, 0, 160, 90);
+  shots2.push({ t, c });
+}
+function drawStrip(end) {
+  const c = $('strip'), dots = Math.min(devicePixelRatio || 1, 2), W = Math.round(c.clientWidth * dots), H = Math.round(c.clientHeight * dots); if (!W) return; if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+  const k = W / LONG, wide = each * k; stripPen.clearRect(0, 0, W, H); for (const { t, c: p } of shots2) { const x = W - (end - t) * k; if (x > -wide) { const crop = Math.min(1, wide / H / (16 / 9)), tall = Math.min(1, 16 / 9 / (wide / H)); stripPen.drawImage(p, 80 - 80 * crop, 45 - 45 * tall, 160 * crop, 90 * tall, x, 0, wide + 1, H); } }
+  for (const { t, name } of flight.heard) if (name === 'boom') { const x = W - (end - t) * k, y = H * .5, r = 11 * dots; if (x < -r) continue; stripPen.fillStyle = '#fff'; stripPen.fillRect(x - dots, 0, 2 * dots, H); stripPen.beginPath(); for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4 - Math.PI / 2, q = i % 2 ? r * .38 : r; stripPen.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); } stripPen.closePath(); stripPen.fillStyle = '#ff5549'; stripPen.strokeStyle = '#fff'; stripPen.lineWidth = 2 * dots; stripPen.stroke(); stripPen.fill(); }
+}
+// Dragging the strip winds the real game back. Letting go runs it forward again.
+let backAgain; seek.max = LONG; seek.value = LONG;
+seek.oninput = () => { turning = false; winding = true; ago = LONG - seek.value; flight.redraw = true; clearTimeout(backAgain); if (!held3) backAgain = setTimeout(() => { winding = false; }, 1300); note('You went back in time', playing.still); };
+let held3 = false; seek.addEventListener('pointerdown', () => { held3 = true; clearTimeout(backAgain); }); for (const end of ['pointerup', 'pointercancel']) seek.addEventListener(end, () => { held3 = false; clearTimeout(backAgain); backAgain = setTimeout(() => { winding = false; }, 350); });
+
+function fitGame() {
+  const r = hero.getBoundingClientRect(); if (!r.width) return; const f = $('finder').getBoundingClientRect(), g = $('aim')?.offsetParent ? $('aim').getBoundingClientRect() : { left: f.left + f.width / 2, top: f.top + f.height * .44 }, q = $('readout')?.offsetParent ? $('readout').getBoundingClientRect() : f, wide = r.width / r.height, dots = pixels(r.width, r.height), w = Math.round(r.width * dots), h = Math.round(r.height * dots), clear = Math.min(devicePixelRatio || 1, 2);
+  look1 = { w, h, shift: [(g.left - r.left) / r.width * 2 - 1, 1 - (g.top - r.top) / r.height * 2], zoom: clamp(wide / 1.15, .5, 1), box: [(q.left - r.left) / r.width, (q.top - r.top) / r.height, (q.right - r.left) / r.width, (q.bottom - r.top) / r.height] };
+  if ($('back').width !== w || $('back').height !== h) { for (const id of ['back', 'ship']) { $(id).width = w; $(id).height = h; } }
+  const a = Math.round(r.width * clear), b = Math.round(r.height * clear); if ($('hud').width !== a || $('hud').height !== b) { $('hud').width = a; $('hud').height = b; } fitted = [innerWidth, innerHeight, level, devicePixelRatio, r.height].join();
+}
+let fitted = '', late = 0; new ResizeObserver(() => { fitted = ''; }).observe(hero); document.fonts?.ready.then(() => { fitted = ''; });
+function fly(gone) {
+  late = Math.min(.25, late + gone); if (!world.compiled() || world.busy()) return; gone = late; late = 0; if (world.id !== playing.id) world.set(playing.id);
+  if (!flight.drawn) { // the strip is full from the start
+    for (let i = 0; i < 18; i++) { const back = LONG - i * each; world.draw(flight.back(back), { w: 480, h: 270 }); const was = look1; look1 = { shift: [0, 0] }; shootStrip(flight.state.t - back); look1 = was; } nextShot = flight.state.t; flight.drawn = true; root.classList.add('game-ready');
+  }
+  if (!fitted) fitGame(); else if (fitted !== [innerWidth, innerHeight, level, devicePixelRatio, hero.offsetHeight].join() && !fitted.startsWith([innerWidth, innerHeight, level, devicePixelRatio].join())) fitGame();
+  if (pilot.on && !held2 && performance.now() - handAt > 5000) pilot.on = false;
+  if (running && !winding && ago <= 0) {
+    flight.step(gone, pilot); for (const x of flight.heard) if (x.t > heardTo) gameSound.say(x); heardTo = flight.state.t; gameSound.speed(flight.state.speed / 42); if (pilot.on) flown += gone; pace(gone);
+    if (turning && flight.state.t - flight.since > 9 && !document.hidden) { flight.since = flight.state.t; pickGame(games[(games.indexOf(playing) + 1) % games.length]); world.set(playing.id); if (!root.classList.contains('locked')) follow(); }
+  } else if (!winding && ago > 0) ago = Math.max(0, ago - gone * 11); else if (!flight.redraw) return;
+  flight.redraw = false; const s = ago > 0 ? flight.back(ago) : flight.state, over = innerWidth > 900 || innerWidth > innerHeight;
+  world.draw(s, { w: look1.w, h: look1.h, shift: look1.shift, zoom: look1.zoom, front: over ? near2 : null }); world.copy(sky); if (!over) near2.clearRect(0, 0, 1, 1);
+  if (ago <= 0 && flight.state.t >= nextShot) { shootStrip(nextShot); nextShot += each; } drawStrip(flight.state.t);
+  const c = $('hud'); marks.clearRect(0, 0, c.width, c.height); drawHud(marks, s, world, { box: look1.box, words: (look1.box[3] - look1.box[1]) * hero.offsetHeight > 130, big: (devicePixelRatio > 1 ? 1 : 1.05) * (innerWidth > 900 ? 1 : .62), hero: flown > 1.6 || touch ? true : 'new', at: innerWidth > 900 ? .2 : .42, own: pilot.on && ago <= 0 });
+  film.style.setProperty('--p', 1 - ago / LONG); if (!winding) seek.value = LONG - ago; $('clock').textContent = ago > .04 ? '−' + ago.toFixed(1) + ' s' : stamp(s.t * 1000) + '.' + String(Math.floor(s.t * 100) % 100).padStart(2, '0'); $('fly')?.classList.toggle('gone', flown > 1.6);
+}
+flight.since = flight.state.t;
 
 /* The story: scrolling plays the moment, stops it, then winds it back */
 const story = $('story'), frame = $('frame'), lines = [...$('lines').children], keys = document.querySelector('.big'), back2 = frame.querySelector('.back');
@@ -268,19 +296,19 @@ const demo = $('demo'), from = $('from'), to = $('to'), full = 8.2;
 // How loud each track really is, measured from the files, one letter for each twentieth of a second.
 const tracks = {
   Game: { tone: '#ffb438', level: '012445787887677767667665667676766667766566776666766866766676766667676679a977aa997ba9nmqrtqlhgeccc99ba9mkmqulpkgbbecaa6aa978ba8rruszxtllifcdc996778767676566654421100' },
-  Microphone: { tone: '#3fd79b', voice: $('me'), level: '00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000' },
-  Discord: { tone: '#8f9aff', voice: $('friend'), level: '000000000000000000000000000000000000000000000000000000000000000000000000000000000000000azjd9sga8pga864322100jha7vpfalrfa754321101eb865ljc865yid975310000000000000000' },
+  Microphone: { tone: '#3fd79b', voice: $('friend'), level: '000000000000000000000000000000000000000000000000000000000000000000000000000000000000000azjd9sga8pga864322100jha7vpfalrfa754321101eb865ljc865yid975310000000000000000' },
+  Discord: { tone: '#8f9aff', voice: $('me'), level: '00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000' },
 };
-// Where the noise is on the Discord track, in seconds.
+// Where the noise is on the microphone, in seconds. The recording of the knocks is called friend.m4a, because it was on a friend’s side before.
 const NOISE = [4.3, 7.4];
 for (const [name, track] of Object.entries(tracks)) {
   const row = document.createElement('div');
   row.className = 'row'; row.dataset.row = name; row.style.setProperty('--tone', track.tone);
   const count = track.level.length;
-  const bars = [...track.level].map((letter, i) => { const tall = 1.5 + parseInt(letter, 36) * .88; const at = i / count * full; return `<rect${name === 'Discord' && at > NOISE[0] - .05 && at < NOISE[1] ? ' class="bad"' : ''} x="${i * 4 + .9}" y="${20 - tall / 2}" width="2.3" height="${tall}" rx="1"/>`; }).join('');
+  const bars = [...track.level].map((letter, i) => { const tall = 1.5 + parseInt(letter, 36) * .88; const at = i / count * full; return `<rect${name === 'Microphone' && at > NOISE[0] - .05 && at < NOISE[1] ? ' class="bad"' : ''} x="${i * 4 + .9}" y="${20 - tall / 2}" width="2.3" height="${tall}" rx="1"/>`; }).join('');
   row.innerHTML = `<button aria-pressed="false" aria-label="Mute all of ${name}"><svg><use href="#i-on"/></svg>${name}</button><div class="lane"><svg viewBox="0 0 ${count * 4} 40" preserveAspectRatio="none" aria-hidden="true">${bars}</svg></div>`;
   Object.assign(track, { row, lane: row.lastChild, button: row.firstChild, off: false, quiet: [] });
-  track.button.onclick = () => { setOff(track, !track.off); fx.hush(); if (name === 'Discord' && track.off) muted(); };
+  track.button.onclick = () => { setOff(track, !track.off); fx.hush(); if (name === 'Microphone' && track.off) muted(); };
   track.lane.onpointerdown = event => {
     if (event.button) return;
     if (raw) before(false);
@@ -301,17 +329,19 @@ for (const [name, track] of Object.entries(tracks)) {
       if (!piece) { if (old) drop(track, track.quiet.find(x => x.box === old)); return; }
       if (piece.b - piece.a < .25) return drop(track, piece);
       fx.hush();
-      if (name === 'Discord' && covered(track)) muted();
+      if (name === 'Microphone' && covered(track)) muted();
     };
     track.lane.onpointerup = track.lane.onpointercancel = stop;
   };
   $('rows').append(row);
 }
+// The game's row shows the sound of the clip that is in the editor
+function barsOf(track) { track.lane.querySelector('svg').innerHTML = [...track.level].map((letter, i) => { const tall = 1.5 + parseInt(letter, 36) * .88; return `<rect x="${i * 4 + .9}" y="${20 - tall / 2}" width="2.3" height="${tall}" rx="1"/>`; }).join(''); }
 const mark = document.createElement('div');
-mark.className = 'noise'; mark.innerHTML = '<span>Door knocking</span>';
+mark.className = 'noise'; mark.innerHTML = '<span>Mom</span>';
 mark.style.left = NOISE[0] / full * 100 + '%'; mark.style.width = (NOISE[1] - NOISE[0]) / full * 100 + '%';
-tracks.Discord.lane.append(mark);
-const talk = { friend: tracks.Discord, me: tracks.Microphone };
+tracks.Microphone.lane.append(mark);
+const talk = { friend: tracks.Microphone, me: tracks.Discord };
 function setOff(track, off) {
   track.off = off; track.row.classList.toggle('off', off);
   track.button.setAttribute('aria-pressed', off); icon(track.button, off ? 'off' : 'on');
@@ -347,8 +377,8 @@ const muted = () => { note('You muted the noise'); done(2); };
 
 let step = 1, showing = 0, shown = false, explained = false; // showing is the number of the running demonstration, 0 for none
 const tips = {
-  watch: ['Keep the best part.', 'Hear that knocking? We can mute it.', 'Noise gone. Now save it.'],
-  yours: ['Your turn. Drag a red handle.', 'See the noise? Hold and slide across it.', 'Noise gone. Now save it.'],
+  watch: ['Keep the best part.', 'Hear Mom knocking? We can mute that.', 'Noise gone. Now save it.'],
+  yours: ['Your turn. Drag a red handle.', 'That’s Mom knocking. Hold and slide across it.', 'Noise gone. Now save it.'],
 };
 function show() {
   demo.dataset.step = showing ? 0 : step; demo.classList.toggle('noisy', step === 2);
@@ -386,7 +416,7 @@ function label() {
   $('sound').querySelector('span').textContent = loud() ? 'Sound on' : 'Turn the sound on';
 }
 function voices() {
-  const t = clip.currentTime, noisy = t > NOISE[0] - .1 && t < NOISE[1] && !silent(tracks.Discord, t);
+  const t = clip.currentTime, noisy = t > NOISE[0] - .1 && t < NOISE[1] && !silent(tracks.Microphone, t);
   // The noise drowns the game, and the game comes back once it is muted.
   clip.volume = clamp(clip.volume + ((noisy ? .45 : 1) - clip.volume) * .12);
   const going = !clip.paused && !clip.seeking && loud();
@@ -402,7 +432,7 @@ function voices() {
 // The picture says it too, for people with the sound off.
 let saying = '';
 function captions() {
-  const t = clip.currentTime, now = t < NOISE[0] || t > NOISE[1] ? '' : silent(tracks.Discord, t) ? 'Noise muted' : 'Knocking on Discord';
+  const t = clip.currentTime, now = t < NOISE[0] || t > NOISE[1] ? '' : silent(tracks.Microphone, t) ? 'Noise muted' : 'Mom is knocking';
   if (now === saying) return;
   saying = now;
   $('says').hidden = !now; $('says').classList.toggle('gone', now === 'Noise muted');
@@ -481,9 +511,9 @@ async function watch() {
     await wait(200);
     clip.currentTime = 4.1; play(); done(1);
     await wait(2400); // long enough to hear the noise and read what it is
-    const lane = tracks.Discord.lane;
+    const lane = tracks.Microphone.lane;
     await glide(at(lane, 4.2 / full), 700); await wait(200);
-    const piece = hush(tracks.Discord, 4.2, 4.2);
+    const piece = hush(tracks.Microphone, 4.2, 4.2);
     await glide(at(lane, 7.4 / full), 1300, p => size(piece, 4.2, 4.2 + 3.2 * p));
     fx.hush(); clip.currentTime = 4.1; play();
     await wait(2600); done(2);
@@ -502,45 +532,33 @@ $('mine').onclick = () => showing ? yours() : watch();
 // People who scroll here on their own get shown too.
 watchView(demo, .6, seen => { if (seen && !shown && !flying) watch(); });
 
-/* Alt + F8: the picture flies from the game into the editor */
+/* Alt + F8: the game stops, winds back, and the editor builds itself around it */
 let flying = false, hide;
 function save() {
-  if (flying) return;
-  flying = true; turning = false; follow(); movie.pause();
-  const hero = !root.classList.contains('clipped') && scrollY < innerHeight * .6, shot = document.createElement('canvas');
-  shot.width = 1280; shot.height = 720;
-  let picture;
-  try { shot.getContext('2d').drawImage(hero ? $('back') : clip, 0, 0, 1280, 720); picture = shot.toDataURL('image/jpeg', .7); } catch { picture = playing.still; } // a page opened from a folder may not copy the picture
-  note('You kept the last 8 seconds', picture); keepClip(playing, '8 s', picture);
-  setTimeout(fx.key); setTimeout(fx.save, 160);
-  $('press').classList.add('down'); setTimeout(() => $('press').classList.remove('down'), 160);
-  $('toast').hidden = false; clearTimeout(hide); hide = setTimeout(() => { $('toast').hidden = true; }, 2600);
-  const land = () => {
-    // The game and the story are over once there is a clip, so there is nothing to scroll back up to. The logo brings them back.
-    root.classList.add('cut', 'clipped');
-    const r = (innerWidth > 900 ? demo : $('guide')).getBoundingClientRect();
-    scrollTo(0, scrollY + r.top - (innerWidth > 900 ? Math.max(10, (innerHeight - r.height) / 2) : 0));
-    requestAnimationFrame(() => root.classList.remove('cut'));
-    $('guide-title').focus({ preventScroll: true });
-  };
-  const end = () => { flying = false; watch(); };
-  if (calm) { land(); return end(); }
-  const a = hero ? $('finder').getBoundingClientRect() : { left: innerWidth * .2, top: innerHeight * .15, width: innerWidth * .6 };
-  const wide = Math.min(a.width, innerWidth * .9), tall = wide * 9 / 16;
-  shot.className = 'fly'; shot.style.width = wide + 'px'; shot.style.height = tall + 'px';
-  const dark = document.createElement('div');
-  dark.className = 'dark';
-  document.body.append(dark, shot);
-  shot.animate([{ transform: `translate(${a.left}px, ${a.top}px) scale(1.06)`, filter: 'brightness(2.4)' }, { transform: `translate(${a.left}px, ${a.top}px)`, filter: 'none' }], { duration: 260, easing: 'ease-out', fill: 'forwards' });
-  dark.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 420, fill: 'forwards' }).onfinish = () => {
-    land();
-    const b = $('preview').getBoundingClientRect(), scale = b.width / wide;
-    dark.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 560, delay: 120, fill: 'forwards' });
-    shot.animate([{ transform: `translate(${a.left}px, ${a.top}px)` }, { transform: `translate(${b.left}px, ${b.top + (b.height - tall * scale) / 2}px) scale(${scale})` }], { duration: 680, easing: 'cubic-bezier(.3, 1.15, .4, 1)', fill: 'forwards' }).onfinish = () => {
-      shot.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, fill: 'forwards' }).onfinish = () => { shot.remove(); dark.remove(); };
-      end();
-    };
-  };
+  if (flying) return; flying = true; turning = false; movie.pause();
+  const top = !root.classList.contains('clipped') && scrollY < innerHeight * .6, shot = document.createElement('canvas'), from = look1, strip = film.getBoundingClientRect(); shot.width = 1280; shot.height = 720;
+  let picture = playing.still;
+  if (top) {
+    const c = $('back'), h = c.height, w = Math.min(c.width, h * 16 / 9), x = clamp((look1.shift[0] + 1) / 2 * c.width - w / 2, 0, c.width - w); if (flight.drawn) { shot.getContext('2d').drawImage(c, x, 0, w, h, 0, 0, 1280, 720); picture = shot.toDataURL('image/jpeg', .75); }
+    ago = 0; world.set(playing.id); tape.load(flight.cut(LONG), true);
+  } else { if (!tape.replay) follow(true); if (tape.drawn >= 0) { shot.getContext('2d').drawImage(clip, 0, 0, 1280, 720); picture = shot.toDataURL('image/jpeg', .75); } }
+  const hits = tape.replay.hits.length; note('You kept the last 8 seconds', picture); keepClip(playing, '8 s', picture);
+  setTimeout(fx.key); setTimeout(fx.save, 160); $('toast').hidden = false; clearTimeout(hide); hide = setTimeout(() => { $('toast').hidden = true; }, 2600);
+  // The game and the story are over once there is a clip, so there is nothing to scroll back up to. The logo brings them back.
+  root.classList.add('cut', 'clipped'); $('demo').dataset.hits = hits; scrollTo(0, scrollY + $('guide').getBoundingClientRect().top); requestAnimationFrame(() => root.classList.remove('cut')); $('guide-title').focus({ preventScroll: true });
+  const end = () => { flying = false; tape.eye = null; root.classList.remove('arriving', 'winding'); watch(); };
+  if (calm) return end();
+  $('tip').textContent = 'Got it. Your last 8 seconds.'; freeze(); tape.going = false; tape.time = LONG; root.classList.add('arriving'); near = true;
+  $('flash').animate([{ opacity: .9 }, { opacity: 0 }], { duration: 420, easing: 'ease-out' });
+  if (top && innerWidth > 900) { // the strip under the game becomes the timeline of the editor
+    const b = $('trim').getBoundingClientRect(); $('trim').animate([{ transformOrigin: '0 0', transform: `translate(${strip.left - b.left}px, ${strip.top - b.top}px) scale(${strip.width / b.width}, ${strip.height / b.height})` }, { transformOrigin: '0 0', transform: 'none' }], { duration: 800, delay: 60 + HOLD * 1000, easing: 'cubic-bezier(.3, .9, .2, 1)', fill: 'backwards' });
+  }
+  const to = tape.room(), begin = performance.now(), ease = x => { x = clamp(x); return x * x * (3 - 2 * x); }, a = top && innerWidth > 900 ? from : to;
+  (function go() {
+    const t0 = (performance.now() - begin) / 1000, t = t0 - HOLD, k = ease(t / .9), back = ease((t - .35) / 1.35), still = clamp(t0 / HOLD), mid = ease(t0 / .5) * (1 - k); root.classList.toggle('frozen', t0 < HOLD); root.classList.toggle('winding', back > 0 && back < 1);
+    tape.eye = { shift: [mix(a.shift[0], to.shift[0], k), mix(a.shift[1], to.shift[1], k)], zoom: mix(a.zoom, to.zoom, k), box: to.box, big: to.big, rich: mix(1.04, .42, ease(t0 / .3) * (1 - ease((t0 - HOLD + .35) / .5))) }; if (still < 1) tape.eye.round = still; tape.eye.shift = tape.eye.shift.map((x, i) => mix(x, [0, -.06][i], mid)); tape.words = t > .5; tape.time = (LONG - .24 * still) * (1 - back);
+    if (back < 1) requestAnimationFrame(go); else { tape.words = true; end(); }
+  })();
 }
 $('press').onclick = () => { unlock(); save(); };
 addEventListener('keydown', event => { if (event.altKey && event.key === 'F8') { event.preventDefault(); unlock(); if (!event.repeat) save(); } });
@@ -560,7 +578,7 @@ const leave = event => { if (event.target.closest('a[href^="#"]')) unlock(); };
 const wander = event => { if (!event.target.closest('header, .hero')) unlock(); }; // the Tab key
 const moved = () => { if (scrollY > 2) unlock(); }; // a reload part way down, or the browser's own search
 const fits = () => { if (button.getBoundingClientRect().bottom > innerHeight - 8) unlock(); };
-const watched = [['wheel', wheel], ['touchmove', nudge], ['keydown', down], ['click', leave], ['focusin', wander], ['scroll', moved], ['resize', fits]];
+const watched = [['wheel', wheel], ['touchmove', event => { if (!event.target.closest?.('#finder')) nudge(); }], ['keydown', down], ['click', leave], ['focusin', wander], ['scroll', moved], ['resize', fits]];
 for (const home of document.querySelectorAll('a[href="#top"]')) home.addEventListener('click', event => {
   if (!root.classList.contains('clipped')) return;
   event.preventDefault(); root.classList.add('cut'); root.classList.remove('clipped'); scrollTo(0, 0); requestAnimationFrame(() => root.classList.remove('cut'));
@@ -680,7 +698,7 @@ const moods = [
   { pick: 'Game name hidden', name: 'A game with Falera', line: 'Clipping a game', art: 'logo', world: 'moss', film: 'moss', since: 367, plain: true },
   { pick: 'No game open', name: 'Screen Recording with Falera', line: 'Clipping Screen Recording', art: 'screen', world: 'frost', film: 'frost', since: 95 },
 ];
-const file = name => 'media/' + name + (name === 'logo' || name === 'screen' ? '.png' : '.jpg');
+const file = name => ({ logo: 'media/logo.png', screen: 'media/screen.png' })[name] || `media/${name}.jpg`;
 let worldSeen = false, mood = moods[0], moodAt = performance.now(), chosen = false;
 for (const item of moods) {
   item.button = document.createElement('button'); item.button.textContent = item.pick;
@@ -728,7 +746,10 @@ watchView($('kept'), .15, seen => { if (seen) keepLog(); });
 listed = true; keepLog();
 
 /* Films inside the cards. Each one loads when it is almost on screen and runs only while it can be seen. */
-const live = [...document.querySelectorAll('video[data-live]')];
+// Puts a picture that the live game can draw in the place of a film
+window.ownPicture = film => { if (film.after2) return film.after2; const c = document.createElement('canvas'); c.width = 640; c.height = 360; c.className = 'own'; c.readyState = 4; film.after2 = c; film.after(c); film.hidden = true; film.style.display = 'none'; return c; };
+for (const one of document.querySelectorAll('.cover video, #corner-game')) window.ownPicture(one);
+const live = [...document.querySelectorAll('video[data-live]:not([hidden])')];
 for (const one of live) new IntersectionObserver(list => {
   one.dataset.on = list.at(-1).isIntersecting ? 1 : '';
   if (calm) return;
@@ -833,7 +854,7 @@ watchView($('library'), .5, async seen => {
 });
 
 /* Zoom */
-const look = $('look'), zoomed = $('zoomed'), map = $('map').getContext('2d'), spotAt = { x: .5, y: .62 };
+const look = $('look'), zoomed = window.ownPicture($('zoomed')), map = $('map').getContext('2d'), spotAt = { x: .5, y: .62 };
 let closer = 1, closerNow = 1, zoomOwn = false, lookSeen = false, zoomFrom = 0;
 watchView(look, .35, seen => { lookSeen = seen; zoomFrom = performance.now(); });
 $('zoom').oninput = () => { zoomOwn = true; closer = +$('zoom').value; note('You zoomed in', 'media/still-moss.jpg'); };
@@ -844,14 +865,15 @@ look.onpointerdown = event => {
   look.onpointermove = e => { const edge = .5 / closer; spotAt.x = clamp(spotAt.x - (e.clientX - x) / look.clientWidth / closer, edge, 1 - edge); spotAt.y = clamp(spotAt.y - (e.clientY - y) / look.clientHeight / closer, edge, 1 - edge); x = e.clientX; y = e.clientY; note('You looked around', 'media/still-moss.jpg'); };
   look.onpointerup = look.onpointercancel = () => { look.onpointermove = null; };
 };
+let mapAt = 0, spotWas = ''; const zoomStill = new Image(); if (calm) zoomStill.src = 'media/still-moss.jpg'; // without movement the film never loads, so the small picture was empty
 function drawZoom(time) {
   if (!zoomOwn && !calm) { const t = (time - zoomFrom) / 1000 % 7; closer = t < 1.2 || t > 5.8 ? 1 : 2.7; spotAt.x = .5 + Math.sin(time / 900) * .06; spotAt.y = .62; $('zoom').value = closerNow; }
   closerNow += (closer - closerNow) * .09; if (Math.abs(closer - closerNow) < .004) closerNow = closer;
   const half = .5 / closerNow, x = clamp(spotAt.x, half, 1 - half), y = clamp(spotAt.y, half, 1 - half);
   zoomed.style.transform = `scale(${closerNow}) translate(${(.5 - x) * 100}%, ${(.5 - y) * 100}%)`;
-  $('zoom-text').textContent = (Math.round(closerNow * 10) / 10) + '×';
-  if (zoomed.readyState > 1) map.drawImage(zoomed, 0, 0, 192, 108);
-  Object.assign($('map-box').style, { left: (x - half) * 100 + '%', top: (y - half) * 100 + '%', width: half * 200 + '%', height: half * 200 + '%' });
+  const says = (Math.round(closerNow * 10) / 10) + '×'; if ($('zoom-text').textContent !== says) $('zoom-text').textContent = says;
+  if (zoomed.readyState > 1) { if (time - mapAt > 90 || time < mapAt) { mapAt = time; map.drawImage(zoomed, 0, 0, 192, 108); } } else if (calm) { const own = look.querySelector('canvas.own'), from = own?.width > 300 ? own : zoomStill; if (from.width) map.drawImage(from, 0, 0, 192, 108); }
+  const spot = [x, y, half].map(v => v.toFixed(3)).join(); if (spot !== spotWas) { spotWas = spot; Object.assign($('map-box').style, { left: (x - half) * 100 + '%', top: (y - half) * 100 + '%', width: half * 200 + '%', height: half * 200 + '%' }); }
 }
 
 /* Old clips from another program. It isn't in the app yet, so this only shows the idea. */
@@ -863,7 +885,7 @@ $('folder').onclick = () => { $('bring').classList.remove('in'); setTimeout(() =
 
 /* The light around the editor and the video comes from the picture itself */
 const glows = [[$('clip-glow').getContext('2d'), clip, () => near], [$('movie-glow').getContext('2d'), $('movie'), () => true]], filmStill = new Image();
-filmStill.onload = () => glows[1][0].drawImage(filmStill, 0, 0, 32, 18); filmStill.src = 'media/film.jpg?v=2';
+filmStill.onload = () => glows[1][0].drawImage(filmStill, 0, 0, 32, 18); filmStill.src = 'media/film.jpg?v=3';
 let glowAt = 0;
 function follower(time) {
   if (time - glowAt > 90) { glowAt = time; for (const [glow, from, on] of glows) if (on() && !from.paused && from.readyState > 1) { glow.globalAlpha = .4; glow.drawImage(from, 0, 0, 32, 18); } }
@@ -919,9 +941,9 @@ function drawPeek(time) {
   if (!peekSeen && weightDrawn || !peekStill.complete || !peekStill.naturalWidth) return;
   if (!weightOwn && !calm) weight.value = 21 + Math.cos((time - weightFrom) / 1500) * 18;
   weightNow += (weight.value - weightNow) * .2; if (Math.abs(weight.value - weightNow) < .05) weightNow = +weight.value;
-  if (weightNow === weightDrawn) return; weightDrawn = weightNow;
+  if (weightNow === weightDrawn && !window.clipNow) return; weightDrawn = weightNow;
   const given = (weightNow * 8 * .965 / 30 - .128) / 1.72, look = given >= 1.75 ? 'Sharp' : given >= .72 ? 'Okay' : 'Blurry', good = clamp((lookAt(given) - 40) / 60); // the app's own numbers, for 30 seconds of a fast game
-  tiny.width = Math.round(mix(74, 960, clamp((lookAt(given) - 24) / 56) ** 1.6)); tiny.height = Math.round(tiny.width * 9 / 16); tinyPen.drawImage(peekStill, 0, 0, tiny.width, tiny.height);
+  tiny.width = Math.round(mix(74, 960, clamp((lookAt(given) - 24) / 56) ** 1.6)); tiny.height = Math.round(tiny.width * 9 / 16); tinyPen.drawImage(window.clipNow || peekStill, 0, 0, tiny.width, tiny.height);
   peek.imageSmoothingQuality = 'high'; peek.drawImage(tiny, 0, 0, 960, 540);
   $('weight-size').textContent = Math.round(weightNow) + ' MB'; $('gauge').style.width = Math.max(5, good * 100) + '%'; $('weighing').dataset.look = look;
   if ($('weight-word').textContent !== look) $('weight-word').textContent = look;
@@ -1005,17 +1027,16 @@ if (!calm) for (const card of document.querySelectorAll('[data-tilt]')) {
 }
 
 /* One loop for everything that follows the scroll or the playhead */
+let lastFrame = 0;
 function frameStep(time = 0) {
+  const gone = Math.min(.25, Math.max(0, time - lastFrame) / 1000); lastFrame = time;
   if (!calm) whereNow(); // first the measuring, then the changes
-  if (onStage) {
-    film.style.setProperty('--p', game.currentTime / (game.duration || full));
-    if (document.activeElement !== seek || !game.paused) seek.value = game.currentTime;
-    $('clock').textContent = '00:' + game.currentTime.toFixed(2).padStart(5, '0');
-  }
+  if (onStage && !root.classList.contains('clipped')) fly(gone);
+  if (!tape.eye) tape.tick(gone);
   if (!clip.paused && (clip.currentTime >= final() - .05 || clip.currentTime < first() - .3)) clip.currentTime = first();
   put($('head'), '--p', clamp(clip.currentTime / full));
-  voices(); captions(); levels(); if (onStage) paint();
-  if (calm) whereNow(); drawPeek(time); if (getSeen) drawGet(time);
+  voices(); captions(); levels(); if (near || tape.eye) tape.draw(); window.tourStep?.(gone); tape.player.follow(clip.currentTime, tape.going && !tape.eye, clip.muted ? 0 : clip.volume); wakeCard();
+  if (calm) { whereNow(); if (lookSeen) drawZoom(time); if (recording) $('record-time').textContent = stamp(performance.now() - recording); } drawPeek(time); if (getSeen) drawGet(time);
   if (!calm) {
     tell();
     follower(time);
@@ -1025,3 +1046,136 @@ function frameStep(time = 0) {
   requestAnimationFrame(frameStep);
 }
 named(); range(); show(); label(); stage(); frameStep();
+
+/* The game behind the page: one calm flight, and a camera that walks around the ship while the visitor scrolls.
+   Every stop belongs to a part of the page: { part, view, aim, world, narrow, from, over }. aim says where on the screen the picture has its middle.
+   view: where the camera is (see flight.js), and how dark the picture gets behind words: left, right, shade. front: 1 when the ship may fly in front of the words. */
+function makeTour({ flight, room, paint, front, stops, shooting = false, onworld }) {
+  const pen = paint.getContext('2d', { alpha: false }), over = front?.getContext('2d'), ease = makeFlight.ease, hand = { on: false, x: 0, y: 0, boost: false, fire: false }, tour = { flight, away: 0, rock: 0, at: 0, late: 0, hurry: 0, seen: false, view: null, fire: 0 };
+  let mouse = null, moved = -1e9, old = '', first = true, heard = 0;
+  watchView(room, 0, seen => { tour.seen = seen; old = ''; });
+  if (!calm) addEventListener('pointermove', event => { if (event.pointerType !== 'touch') { mouse = [event.clientX, event.clientY]; moved = performance.now(); } }, { passive: true });
+  if (shooting && !calm) {
+    room.addEventListener('pointerdown', event => { if (event.button || event.target.closest('button, a, input, summary, details, video, canvas:not(#sea), [role=slider], .panel')) return; tour.fire = Infinity; mouse = [event.clientX, event.clientY]; moved = performance.now(); });
+    for (const end of ['pointerup', 'pointercancel']) addEventListener(end, () => { if (tour.fire === Infinity) tour.fire = performance.now() + 220; });
+  }
+  const between = (a, b, k) => { const c = {}; for (const n in b) c[n] = mix(a[n] ?? b[n], b[n], k); return c; };
+  // The camera moves on while the edge between two parts goes up the screen
+  tour.look = (W, H) => {
+    let now = null;
+    stops.forEach((stop, i) => {
+      const k = now ? ease((H * (stop.from ?? .95) - stop.part.getBoundingClientRect().top) / (H * (stop.over ?? .8))) : 1; if (k <= 0) return; if (k > .5 || !now) tour.at = i;
+      const [x, y] = stop.aim(W, H), want = { ...makeFlight.CHASE, left: .8, right: 0, shade: 0, calm: 1, front: 1, sway: .7, ...(typeof stop.view === 'function' ? stop.view() : stop.view), ...(innerWidth <= 900 ? stop.narrow : null), sx: x / W * 2 - 1, sy: 1 - y / H * 2 }; now = now && k < 1 ? between(now, want, k) : want;
+    });
+    return now;
+  };
+  tour.tick = gone => {
+    if (!tour.seen) return; tour.late = Math.min(.25, tour.late + gone); if (!world.compiled() || world.busy(near ? 3 : 2)) return; gone = tour.late; tour.late = 0; const W = paint.clientWidth, H = paint.clientHeight; if (!W) return; const view = tour.view = tour.look(W, H), dots = pixels(W, H), w = Math.round(W * dots), h = Math.round(H * dots);
+    const key = [w, h, scrollY].join(); if (calm && key === old) return; old = key;
+    if (paint.width !== w || paint.height !== h) { paint.width = w; paint.height = h; if (front) { front.width = w; front.height = h; } }
+    const stop = stops[tour.at], id = stop.world?.() || playing.id, before = tour.id; if (before && before !== id && !first) onworld?.(before, id); tour.id = id; if (world.id !== id) world.set(id); first = false;
+    if (!calm) tour.away = clamp(tour.away + (tour.leaving ? gone / .8 : -gone / 1.6)); const far = tour.away ** 2.2, now = performance.now();
+    const facing = Math.cos(view.az) >= 0 ? 1 : -1, firing = tour.fire > now; hand.on = !!mouse && (firing || now - moved < 4500); hand.fire = firing; hand.boost = tour.hurry > 0 || !!tour.leaving || firing;
+    if (hand.on) { hand.x = clamp((mouse[0] / W * 2 - 1 - view.sx) / (H / W) * .62, -1, 1) * facing * (stop.reach ?? .7); hand.y = clamp((1 - mouse[1] / H * 2 - view.sy) * -1.1 + .25, -.7, .8) * (stop.reach ?? .7); }
+    flight.throttle = view.calm; flight.sway = view.sway; flight.gone = tour.away; flight.view = flight.frozen ? view : { ...view, far: mix(view.far, 74, far), up: mix(view.up, 1.2, far) };
+    let s = flight.step(calm ? 0 : gone, hand); if (tour.rock) s = { ...s, bank: s.bank + Math.sin(now * .0074) * .62 * tour.rock };
+    if (shooting) { for (const x of flight.heard) if (x.t > heard && x.name === 'shot') tour.onshot?.(x); heard = s.t; }
+    world.draw(s, { w, h, shift: [view.sx, view.sy], zoom: clamp(W / H / 1.15, .5, 1), front: over || null }); world.copy(pen);
+    for (const n of ['shade', 'left', 'right']) put(room, '--' + n, view[n].toFixed(3)); if (front) put(front, '--front', view.az > .8 && view.az < 2.25 && !stop.beside ? 0 : view.front > .5 ? 1 : 0); if (!calm && !near) pace(gone);
+  };
+  return tour;
+}
+
+/* The end of the page: the ship flies off into the download ring, and at "Say hi" it rocks its wings, like pilots do. */
+const middleOf = (element, y = .5) => () => { const r = element.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height * y]; };
+const place2 = (x, y, nx = .5, ny = .3) => (W, H) => innerWidth > 900 ? [W * x, H * y] : [W * nx, H * ny];
+const lastStops = {
+  questions: { part: $('questions'), view: { az: .62, far: 15.5, up: 7, ahead: .2, zoom: 1.4, shade: .12, calm: .62 }, aim: place2(.23, .64, .5, .6) },
+  get: { part: $('get'), view: { shade: .16, sway: .4 }, aim: middleOf($('get-ring')) },
+  contact: { part: $('contact'), view: { az: 2.72, far: 8, up: .9, ahead: 0, lift: .2, zoom: 1.45, shade: .16, calm: .8 }, narrow: { far: 9.5 }, aim: place2(.465, .74, .5, .3), from: .8, over: .7 },
+};
+let greeting = 0, waving = false; watchView($('contact'), .55, seen => { greeting = seen ? performance.now() : 0; });
+{ const hello = document.querySelector('.contact .profile'); hello.addEventListener('pointerenter', () => { waving = true; }); hello.addEventListener('pointerleave', () => { waving = false; }); }
+function endingOf(tour) {
+  for (const place of [$('get-button'), $('get-ring')]) {
+    place.addEventListener('pointerenter', () => { tour.hurry = 1; }); place.addEventListener('pointerleave', () => { tour.hurry = 0; });
+    place.addEventListener('click', () => { if (calm) return; tour.leaving = true; setTimeout(() => { tour.leaving = false; }, 1900); });
+  }
+  return gone => {
+    const since = greeting ? (performance.now() - greeting) / 1000 : 0, want = greeting && !calm && (waving || since > .5 && since < 3 || since > 7 && since % 7 < 2.2) ? 1 : 0; tour.rock += (want - tour.rock) * (1 - Math.exp(-gone * 5)); if (tour.rock < .004) tour.rock = 0;
+  };
+}
+
+/* Sample 1: the game comes back live behind the last three parts of the page */
+const ending = makeTour({ flight: Object.assign(makeFlight(world, { start: 2600, seconds: .4 }), { follow: .3, followY: .4, peace: true }).warm(2), room: $('finale'), paint: $('end'), front: $('end-ship'), stops: [lastStops.questions, lastStops.get, lastStops.contact] });
+const endingStep = endingOf(ending);
+window.tourStep = gone => { put($('finale'), '--off', Math.round(Math.max(0, -$('finale').getBoundingClientRect().top)) + 'px'); endingStep(gone); ending.tick(gone); };
+
+/* A camera anywhere around the ship, for the edits of sample 1. v: like CHASE in flight.js. It stays between the walls and above the water */
+const lensAt = (s, v) => {
+  const off = s.x - world.cx(s.z) * .97, z = s.z - Math.cos(v.az) * v.far, p = [world.cx(z) * .97 + clamp(off * .75 + Math.sin(v.az) * v.far, -11, 11), Math.max(1.2, s.y + v.up), z];
+  const down = [mix(s.x, world.cx(s.z + 34) + off * .5, .55), s.y + 1.1, s.z + 26], look = [s.x + (v.side || 0), s.y + (v.lift || 0), s.z].map((q, i) => mix(q, down[i], v.ahead || 0));
+  return { p, f: look.map((q, i) => q - p[i]), roll: v.tilt || 0, zoom: v.zoom || 1.5 };
+};
+
+/* Edit A: one clip. What the visitor made in the editor is the picture in every card, live, and it flies from one card to the next while they scroll. */
+{
+  $('features').insertAdjacentHTML('beforebegin', '<section class="handover shell" id="handover"><div><h2></h2><p></p></div><div class="start" id="start"><b></b></div></section>');
+  const add = place => { const c = document.createElement('canvas'); c.className = 'own'; c.setAttribute('aria-hidden', 'true'); place.append(c); return c; };
+  const shelfPic = () => { const one = shelf.find(x => x.taped) || shelf[0], pic = one.box.querySelector('.pic'); return [pic, pic.querySelector('.own') || add(pic)]; };
+  // The way of the clip. Every stop: the box on the page, and the canvas in it. The sharpness card draws its own picture
+  const stops = [() => [$('start'), $('start').querySelector('.own') || add($('start'))], () => [$('shrunk'), $('shrunk').querySelector('.own') || add($('shrunk'))], () => [cover, cover.querySelector('.own')], () => [look, zoomed], shelfPic, () => [document.querySelector('.peek'), null], () => [cornerGame.parentElement, cornerGame.after2]];
+  const mover = document.createElement('canvas'); mover.id = 'mover'; mover.setAttribute('aria-hidden', 'true'); document.body.append(mover);
+  const sheet = document.createElement('canvas'), sheetPen = sheet.getContext('2d', { alpha: false }), pens = new Map([[mover, mover.getContext('2d', { alpha: false })]]), penOf = c => { if (!pens.has(c)) pens.set(c, c.getContext('2d', { alpha: false })); return pens.get(c); };
+  let slow1 = 0, painted1 = 0, count1 = 0, time1 = 0, shown = null, called = '', nextBack = 0, scrolled = 0, at = 0, pos = 0, late = 0, drawnAt = '', backs = [], landed = 0;
+  // Behind the words of the cards: the same clip, from other places
+  const views = [{ az: .7, far: 12, up: 1.6, zoom: 1.4 }, { az: 2.5, far: 9, up: .4, zoom: 1.5 }, { az: -1, far: 13, up: 3.4, zoom: 1.3 }, { az: 1.5, far: 10, up: .2, zoom: 1.4 }, { az: -.5, far: 16, up: 5, zoom: 1.5 }];
+  const cards = [...document.querySelectorAll('.stack article:nth-child(n + 2), #lighter, #any, #corner')];
+  function renew() { // another clip came into the editor
+    shown = tape.replay; for (const x of shelf) x.taped = false; const mine = tape.own && shelf.find(x => x.mine); if (mine) mine.taped = true; drawnAt = '';
+    const name = games.find(x => x.id === shown.id).name, own = tape.own; $('handover').querySelector('h2').innerHTML = own ? 'That’s <em>your</em> clip. Follow it.' : 'That’s one clip. Follow it.'; $('handover').querySelector('p').textContent = own ? 'Everything below happens to the clip you just made.' : 'Everything below happens to this one clip.';
+    $('start').querySelector('b').textContent = name; $('start').style.backgroundImage = `url(${games.find(x => x.id === shown.id).still})`; called = name; $('corner-saved').querySelector('i').textContent = name; $('shrunk').style.backgroundImage = 'none'; backs = cards.map((card, i) => ({ card, i }));
+  }
+  function backdrop() { const { card, i } = backs.shift(), s = shown.at(.8 + i * 1.05); sheet.width = 960; sheet.height = 540; world.draw({ ...s, cam: lensAt(s, views[i % views.length]) }, { w: 960, h: 540 }); world.copy(sheetPen); sheet.toBlob(b => { const old = card.dataset.back; card.dataset.back = URL.createObjectURL(b); card.style.setProperty('--pic', `url(${card.dataset.back})`); if (old) setTimeout(() => URL.revokeObjectURL(old), 2000); }, 'image/jpeg', .8); }
+  // On a slow PC: no soft glass and shadows over a moving picture, and animations only run where they can be seen
+  let light1 = false; function lighten() { root.classList.add('lite'); if (light1) return; light1 = true; setInterval(() => { for (const a of document.getAnimations()) { const box = a.effect?.target, r = box?.getBoundingClientRect?.(); if (!r || a.effect.getTiming().iterations !== Infinity) continue; const on = r.bottom > -50 && r.top < innerHeight + 50; if (on && a.playState === 'paused' && a.held1) { a.held1 = false; a.play(); } else if (!on && a.playState === 'running') { a.held1 = true; a.pause(); } } }, 500); }
+  const see = r => r.width > 4 && r.bottom > -40 && r.top < innerHeight + 40;
+  function paintOn(c, w, h, big, words = true) { if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } const pen = penOf(c); world.copy(pen, 0, 0, w, h); if (words) drawHud(pen, shown.at(at), world, { big }); }
+  addEventListener('scroll', () => { scrolled = performance.now(); }, { passive: true });
+  const before = window.tourStep;
+  window.tourStep = gone => {
+    before?.(gone); late = Math.min(.25, late + gone);
+    if (!near && !onStage && gone > 0) { count1++; time1 += gone; if (time1 > 1.2) { const speed = count1 / time1; if (speed < 27) slow1 = 2; else if (speed < 48 && !slow1) slow1 = 1; if (slow1) lighten(); count1 = time1 = 0; } } // a slow graphics card gets smaller pictures, and fewer of them
+    if (!tape.replay || !root.classList.contains('clipped') && root.classList.contains('locked')) return; if (shown !== tape.replay) renew();
+    const H = innerHeight, places = stops.map(x => { const [box, own] = x(); return { box, own, r: box.getBoundingClientRect() }; });
+    // How far on its way the clip is: 2.4 is between the third and the fourth stop. The next stop calls it when it comes up from below
+    let want = 0; places.forEach(({ r }, j) => { if (!j || !r.width) return; const k = clamp((H * 1.04 - (r.top + r.height / 2)) / (H * .42)); if (k > 0) want = j - 1 + k; });
+    if (Math.abs(want - pos) > 1.3) pos = want; else pos += (want - pos) * (1 - Math.exp(-late * 9)); if (Math.abs(want - pos) < .006) pos = want; if (calm) pos = Math.round(want + .4);
+    const i = Math.min(Math.floor(pos), places.length - 2), k = pos - i, flying = k > .001 && k < .999;
+    places.forEach(({ box, r }, j) => { const waits = j > 0 && pos < j - .001; if (box.classList.contains('waiting') !== waits) { box.classList.toggle('waiting', waits); if (!waits && see(r) && !calm) { box.classList.remove('arrived'); void box.offsetWidth; box.classList.add('arrived'); landed = j; } } });
+    const a = places[i].r, b = places[i + 1].r, visible = places.filter(({ r }, j) => pos >= j - .001 && see(r)), moving = flying && a.width && b.width && (see(a) || see(b));
+    if (!moving) mover.style.visibility = 'hidden';
+    if (moving) { // the box between the two stops, a little closer to the eye in the middle
+      const u = k * k * (3 - 2 * k), arc = Math.sin(Math.PI * u), side = i % 2 ? 1 : -1, w = mix(a.width, b.width, u) * (1 + .1 * arc), h = mix(a.height, b.height, u) * (1 + .1 * arc), x = mix(a.left + a.width / 2, b.left + b.width / 2, u) + side * arc * innerWidth * .05, y = mix(Math.max(a.top + a.height / 2, -a.height * .6), b.top + b.height / 2, u);
+      Object.assign(mover.style, { visibility: 'visible', width: w + 'px', height: h + 'px', borderRadius: mix(24, 18, u) + 'px', transform: `translate(${x - w / 2}px, ${y - h / 2}px) perspective(1300px) rotateY(${side * 34 * arc}deg) rotateX(${arc * 10}deg) rotateZ(${side * -7 * arc}deg)` });
+    }
+    if (!visible.length && !moving) { window.clipNow = null; } if (tape.eye || world.busy()) return;
+    if (backs.length && performance.now() > nextBack && !onStage && !moving && performance.now() - scrolled > 260) { nextBack = performance.now() + (slow1 ? 4000 : 450); return backdrop(); } if (!visible.length && !moving) return;
+    if (performance.now() - painted1 < (slow1 > 1 ? 62 : slow1 ? 30 : 13)) return; painted1 = performance.now(); // the page itself stays smooth
+    const from = first(), to = final(); if (!calm) at += late; late = 0; if (at < from || at > to - .02) at = from; if (calm) at = Math.min(to, 5.2);
+    // One picture of the game, as large as the largest box needs it, and a copy for every box. It may have as many points as the game at the top has, so it is sharper
+    const wide = ({ r, box }) => Math.max(r.width, r.height * 16 / 9) * (box === look ? 1.35 : 1), css = Math.max(...visible.map(wide), moving ? Math.max(wide({ r: a }), wide({ r: b })) : 0), dots = Math.min(devicePixelRatio || 1, 2, pixels(innerWidth, innerHeight) * Math.sqrt(innerWidth * innerHeight / (css * css * 9 / 16))), need = css * dots, w = need < 720 || slow1 ? 640 : need < 1100 ? 960 : 1280, h = w * 9 / 16, // only a few sizes: making room for a new one takes the graphics chip a tenth of a second
+       key = [w, at, visible.length, moving].join(); if (key === drawnAt) return; drawnAt = key;
+    if (world.id !== shown.id) world.set(shown.id); world.draw(shown.at(at), { w, h }); const big = clamp(820 / css, 1, 1.9); window.clipNow = null;
+    for (const { box, own } of visible) if (own) { paintOn(own, w, h, big); if (box === cornerGame.parentElement) paintOn(cornerPen.canvas, w, h, big); } else { paintOn(sheet, 960, 540, 1.3); window.clipNow = sheet; }
+    if (moving) paintOn(mover, w, h, big); const label = `${called} · ${Math.round(to - from)} s`; if ($('start').firstChild.textContent !== label) $('start').firstChild.textContent = label;
+  };
+  pens.set(sheet, sheetPen); pens.set(cornerPen.canvas, cornerPen);
+}
+
+/* Edit C: time stops. The press holds the game still and the camera goes once around the ship. Then everything winds back into the editor */
+{ const e = document.createElement('div'); e.id = 'frozen'; e.setAttribute('aria-hidden', 'true'); e.innerHTML = '<b>Got <i>it</i>.</b>'; clip.after(e); }
+var HOLD = 2.1;
+// One time around the ship: it starts and ends behind it, where the game's own camera is
+function roundIt(s, u) { const go = u * u * (3 - 2 * u), arc = Math.sin(Math.PI * u), near = lensAt(s, { az: go * Math.PI * 2, far: 8.4 + 1.6 * arc, up: 2.15 - 1.7 * arc, lift: .4, ahead: 0, zoom: 1.5, tilt: .12 * arc }), k = (x => x * x * (3 - 2 * x))(clamp(Math.min(u, 1 - u) / .16)), own = s.cam; return { p: own.p.map((x, i) => mix(x, near.p[i], k)), f: own.f.map((x, i) => mix(x, near.f[i], k)), roll: mix(own.roll, near.roll, k), zoom: mix(own.zoom, near.zoom, k) }; }
+function freeze() { root.classList.add('frozen'); setTimeout(() => { if (!tape.eye) root.classList.remove('frozen'); }, HOLD * 1000 + 100); if (!heard || !wanted) return; try { box ??= new AudioContext(); const o = box.createOscillator(), g = box.createGain(), t = box.currentTime; o.type = 'sine'; o.frequency.setValueAtTime(130, t); o.frequency.exponentialRampToValueAtTime(34, t + .9); g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.22, t + .02); g.gain.exponentialRampToValueAtTime(.0001, t + 1.3); o.connect(g).connect(box.destination); o.start(); o.stop(t + 1.4); } catch {} }
