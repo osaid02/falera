@@ -117,7 +117,7 @@ const pixels = (w, h) => { const most = touch ? 1.6e6 : 3.4e6, dots = Math.min(d
 let tooSlow = 0; if (root.classList.contains('lite')) level = Math.max(level, 1);
 function pace(gone) {
   if (gone > .2 || performance.now() - began < 2500) return; seenPictures++; seenTime += gone; if (seenTime < 1.3) return;
-  const rate = seenPictures / seenTime; seenPictures = seenTime = 0; if (rate < 40) root.classList.add('lite');
+  const rate = seenPictures / seenTime; seenPictures = seenTime = 0; if (rate < 40 && level > 1) root.classList.add('lite');
   // Nothing left to make lighter and still very slow: from now on the films instead of the live game. Only at the top, so nobody loses a clip
   if (rate < 18 && level === levelsOf.length - 1 && !document.hidden && ++tooSlow > 2) { try { sessionStorage.setItem('falera-film', 1); if (scrollY < 40 && !root.classList.contains('clipped')) return location.reload(); } catch { } }
   if (rate > 50 || level === levelsOf.length - 1 && !world.options.mirror) return;
@@ -1131,7 +1131,7 @@ const lensAt = (s, v) => {
   const stops = [() => [$('start'), $('start').querySelector('.own') || add($('start'))], () => [$('shrunk'), $('shrunk').querySelector('.own') || add($('shrunk'))], () => [cover, cover.querySelector('.own')], () => [look, zoomed], shelfPic, () => [document.querySelector('.peek'), null], () => [cornerGame.parentElement, cornerGame.after2]];
   const mover = document.createElement('canvas'); mover.id = 'mover'; mover.setAttribute('aria-hidden', 'true'); document.body.append(mover);
   const sheet = document.createElement('canvas'), sheetPen = sheet.getContext('2d', { alpha: false }), pens = new Map([[mover, mover.getContext('2d', { alpha: false })]]), penOf = c => { if (!pens.has(c)) pens.set(c, c.getContext('2d', { alpha: false })); return pens.get(c); };
-  let slow1 = 0, painted1 = 0, count1 = 0, time1 = 0, shown = null, called = '', nextBack = 0, scrolled = 0, at = 0, pos = 0, late = 0, drawnAt = '', backs = [], landed = 0;
+  let slow1 = document.documentElement.classList.contains('lite') ? 1 : 0, slow2 = 0, painted1 = 0, count1 = 0, time1 = 0, shown = null, called = '', nextBack = 0, scrolled = 0, at = 0, pos = 0, late = 0, drawnAt = '', backs = [], landed = 0;
   // Behind the words of the cards: the same clip, from other places
   const views = [{ az: .7, far: 12, up: 1.6, zoom: 1.4 }, { az: 2.5, far: 9, up: .4, zoom: 1.5 }, { az: -1, far: 13, up: 3.4, zoom: 1.3 }, { az: 1.5, far: 10, up: .2, zoom: 1.4 }, { az: -.5, far: 16, up: 5, zoom: 1.5 }];
   const cards = [...document.querySelectorAll('.stack article:nth-child(n + 2), #lighter, #any, #corner')];
@@ -1149,7 +1149,7 @@ const lensAt = (s, v) => {
   const before = window.tourStep;
   window.tourStep = gone => {
     before?.(gone); late = Math.min(.25, late + gone);
-    if (!near && !onStage && gone > 0) { count1++; time1 += gone; if (time1 > 1.2) { const speed = count1 / time1; if (speed < 27) slow1 = 2; else if (speed < 48 && !slow1) slow1 = 1; if (slow1) lighten(); count1 = time1 = 0; } } // a slow graphics card gets smaller pictures, and fewer of them
+    if (!near && !onStage && gone > 0) { count1++; time1 += gone; if (time1 > 1.2) { const speed = count1 / time1; slow2 = speed < 48 ? slow2 + 1 : 0; if (slow2 > 2) { slow1 = Math.max(slow1, speed < 27 ? 2 : 1); lighten(); } count1 = time1 = 0; } } // a slow graphics card gets smaller pictures, and fewer of them
     if (!tape.replay || !root.classList.contains('clipped') && root.classList.contains('locked')) return; if (shown !== tape.replay) renew();
     const H = innerHeight, places = stops.map(x => { const [box, own] = x(); return { box, own, r: box.getBoundingClientRect() }; });
     // How far on its way the clip is: 2.4 is between the third and the fourth stop. The next stop calls it when it comes up from below

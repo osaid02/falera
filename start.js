@@ -5,5 +5,5 @@
   if (!world && !location.search.includes('film')) root.classList.add('lite', 'soft'); // no graphics card at work: small films and no soft glass
   else if (navigator.deviceMemory <= 4 || navigator.hardwareConcurrency <= 4) root.classList.add('lite'); // a weak phone or PC starts light
   window.FALERA_LIVE = world && { world, paper }; document.documentElement.classList.add(world ? 'live-game' : 'film-game');
-  const code = document.createElement('script'); code.src = world ? 'script.js?v=12' : 'film.js?v=12'; document.body.append(code);
+  const code = document.createElement('script'); code.src = world ? 'script.js?v=13' : 'film.js?v=13'; document.body.append(code);
 })();
